@@ -2,26 +2,37 @@ package app.todocalendar;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import java.io.File;
 
-/** The on-phone model: llama.cpp through libtodoai.so. One model loaded at a time. */
+/** The on-phone model: llama.cpp through libtodoai.so. One model loaded at a time.
+ *  The native library is loaded only when the AI is first used, never at start-up. */
 final class Llama {
     interface Sink { boolean onToken(byte[] utf8); }
 
-    static final boolean AVAILABLE;
-    static {
-        boolean ok;
-        try { System.loadLibrary("todoai"); ok = true; } catch (Throwable e) { ok = false; }
-        AVAILABLE = ok;
+    private static Boolean available = null;
+    private static String loadedPath = null;
+
+    static synchronized boolean available() {
+        if (available == null) {
+            boolean ok;
+            try { System.loadLibrary("todoai"); ok = true; }
+            catch (Throwable e) { Log.w("TodoAI", "AI engine not available", e); ok = false; }
+            available = ok;
+        }
+        return available;
+    }
+
+    /** True if the engine library is present in the APK, without loading it. */
+    static boolean bundled(Context c) {
+        return new File(c.getApplicationInfo().nativeLibraryDir, "libtodoai.so").isFile();
     }
 
     static native boolean nativeLoad(String libDir, String path, int nCtx, int threads);
     static native void nativeFree();
     static native void nativeStop();
     static native String nativeGenerate(String system, String user, String grammar, int maxTokens, float temp, Sink sink);
-
-    private static String loadedPath = null;
 
     static File modelFile(Context c) { return new File(new File(c.getFilesDir(), "models"), "model.gguf"); }
 
@@ -33,9 +44,10 @@ final class Llama {
 
     /** Loads the model if it is not loaded yet. Call from a worker thread. */
     static synchronized boolean ensure(Context c) {
-        if (!AVAILABLE || !installed(c)) return false;
+        if (!installed(c) || !available()) return false;
         String path = modelFile(c).getAbsolutePath();
         if (path.equals(loadedPath)) return true;
+        if (loadedPath != null) { nativeFree(); loadedPath = null; }
         int cores = Runtime.getRuntime().availableProcessors();
         int threads = Math.max(2, Math.min(6, cores - 2));
         boolean ok = nativeLoad(c.getApplicationInfo().nativeLibraryDir, path, 3072, threads);
@@ -44,8 +56,10 @@ final class Llama {
     }
 
     static synchronized void unload() {
-        if (!AVAILABLE) return;
+        if (loadedPath == null) return;   // nothing loaded: do not touch the native library
         nativeFree();
         loadedPath = null;
     }
+
+    static void stop() { if (loadedPath != null) nativeStop(); }
 }

@@ -54,20 +54,29 @@ const sumText = list => ({ title: list.length === 1 ? t('sumTitle1') : t('sumTit
   text: list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ') });
 
 /* ---------- native sync: reminders, countdown, widget, badge ---------- */
-function syncNative() {
+/* Android calls are batched and skipped when nothing changed: rescheduling alarms is slow, and a tap
+   must never wait for it. */
+let syncTimer = 0;
+const sent = {};
+function once(name, obj, fn) { const j = JSON.stringify(obj); if (sent[name] === j) return; sent[name] = j; fn(obj); }
+function syncNative(now) {
   if (!N.isApp) return;
-  const now = Date.now(), today = L.todayKey(now);
-  N.setReminders({ items: L.reminders(store, now, remText, sumText).slice(0, 400),
-    labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } });
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { try { doSyncNative(Date.now()); } catch (e) { window.__showErr && window.__showErr('sync: ' + e.message); } }, now === true ? 0 : 250);
+}
+function doSyncNative(now) {
+  const today = L.todayKey(now);
+  once('rem', { items: L.reminders(store, now, remText, sumText).slice(0, 400),
+    labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
   const up = L.upcoming(store.tasks, now, 2).slice(0, 30).map(i => ({ title: i.t.title, at: i.due, when: whenText(i) }));
-  N.setCountdown(S.ongoing ? up : []);
+  once('cd', S.ongoing ? up : [], N.setCountdown);
   const todays = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').sort((a, b) => a.due - b.due);
   const late = L.lateList(store.tasks, now).length, h = heroItem(now);
   const ac = ACCENTS[S.accent] || ACCENTS.vermilion;
-  N.setWidget({ label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { title: h.t.title, at: h.due, when: whenText(h) } : null,
+  once('widget', { label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { title: h.t.title, at: h.due, when: whenText(h) } : null,
     up: up.slice(0, 12), today: todays.slice(0, 5).map(i => (i.t.time ? I.fTime(i.t.time) : t('allDay')) + '  ' + i.t.title).join('\n') || t('eDay'),
-    late: late ? t('overdueN', { n: late }) : '', color: ac[0] });
-  N.setBadge(S.badge ? late : 0, t('overdueN', { n: late }));
+    late: late ? t('overdueN', { n: late }) : '', color: ac[0] }, N.setWidget);
+  once('badge', [S.badge ? late : 0, t('overdueN', { n: late })], b => N.setBadge(b[0], b[1]));
 }
 
 /* ---------- theme and text ---------- */
@@ -119,7 +128,7 @@ function renderHero(now) {
 function weekStartOf(k) { const d = L.pk(k); return L.addDays(k, -((d.getDay() - S.weekStart + 7) % 7)); }
 function byDay(from, to) {
   const m = {};
-  for (const i of L.instances(store.tasks, from, to)) (m[i.k] ??= []).push(i);
+  for (const i of L.instances(store.tasks, from, to)) (m[i.k] || (m[i.k] = [])).push(i);
   return m;
 }
 const hol = k => S.holidays ? H.get(k, S.lang) : '';
@@ -971,6 +980,11 @@ window.onIntent = what => {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.theme === 'system') applyTheme(); });
 
 window.APP = { store: () => store, addTasks, toast, closeSheet, listen };
+
+/* The + button hides while the quick-add bar is on screen, so it never covers that bar's Add button. */
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(es => { for (const e of es) $('#add').classList.toggle('away', e.isIntersecting); }, { threshold: 0.01 }).observe($('#qa'));
+}
 
 /* ---------- boot ---------- */
 (async () => {

@@ -4,6 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>To-do Calendar</title>
+<script>
+/* Plain old JavaScript on purpose: if anything later fails, show it on screen so it can be reported. */
+(function () {
+  var shown = 0;
+  function show(msg) {
+    if (shown++ > 4) return;
+    var box = document.getElementById('errbox');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'errbox';
+      box.setAttribute('style', 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#1a1714;color:#fff;font:13px/1.4 monospace;padding:10px 12px;border-radius:10px;max-height:40vh;overflow:auto;white-space:pre-wrap');
+      box.onclick = function () { box.parentNode.removeChild(box); shown = 0; };
+      (document.body || document.documentElement).appendChild(box);
+    }
+    box.textContent += (box.textContent ? '\n' : 'Something went wrong (tap to close). Please screenshot this:\n') + msg;
+  }
+  window.__showErr = show;
+  window.addEventListener('error', function (e) {
+    show((e.message || 'error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason, m = r && (r.message || String(r));
+    if (m === 'cancelled' || m === 'stopped') return;
+    show('Promise: ' + m + (r && r.stack ? '\n' + String(r.stack).split('\n').slice(1, 3).join('\n') : ''));
+  });
+  window.addEventListener('load', function () {
+    if (!window.APP) show('The app did not start (browser too old? ' + navigator.userAgent.replace(/.*(Chrome\/[\d.]+).*/, '$1') + ')');
+  });
+})();
+</script>
 <style>
 :root{--bg:#fff;--ink:#1a1714;--mute:#6b625b;--line:#ece4dd;--soft:#fff1c9;--card:#fff;--hot:#d63a22;--hot2:#b52d18;--late:#c4281c;--ok:#1f8a4c;--fs:1;
   --p0:#8a8f98;--p1:#d68a00;--p2:#c4281c;color-scheme:light}
@@ -156,6 +185,7 @@ main{display:grid}
 #ghost{position:fixed;z-index:20;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:12px;padding:.5rem .9rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.3);transform:translate(-50%,-130%);max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 #add{position:fixed;right:1.25rem;bottom:1.5rem;width:4rem;height:4rem;border-radius:20px;background:var(--hot);color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25);display:grid;place-items:center;z-index:3}
+#add{transition:transform .18s,opacity .18s}#add.away{transform:scale(.6);opacity:0;pointer-events:none}
 #add svg{width:2rem;height:2rem}
 #bulk{position:fixed;left:0;right:0;bottom:0;z-index:4;background:var(--ink);color:var(--bg);display:flex;align-items:center;gap:.25rem;padding:.5rem .75rem calc(.5rem + env(safe-area-inset-bottom,0px))}
 #bulk span{flex:1;font-weight:600}
@@ -185,6 +215,7 @@ main{display:grid}
 .sub input[type=text]{min-height:40px!important;padding:.3rem .6rem!important}
 .sub button{width:40px;height:40px;display:grid;place-items:center;color:var(--mute)}
 .acts{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin-top:.25rem}
+.acts.stick{position:sticky;bottom:calc(-1.4rem - env(safe-area-inset-bottom,0px));z-index:2;background:var(--bg);margin:0 -1.1rem calc(-1.4rem - env(safe-area-inset-bottom,0px));padding:.7rem 1.1rem calc(.8rem + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
 .acts .sp{flex:1}
 .btn{min-height:48px;padding:0 1.1rem;border-radius:12px;font-weight:700;background:var(--soft);color:var(--ink)}
 .btn.pri{background:var(--hot);color:#fff}
@@ -329,7 +360,7 @@ main{display:grid}
   <form class="panel" id="p-edit" hidden autocomplete="off">
     <div class="ph"><h2 id="e-h"></h2><button type="button" class="ib" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div class="seg" id="e-kind"><button type="button" data-k="task" data-t="kindTask">To-do</button><button type="button" data-k="event" data-t="kindEvent">Countdown</button></div>
-    <label><span data-t="fTitle">Title</span><input id="e-title" maxlength="140" data-tp="fTitlePh"></label>
+    <label><span data-t="fTitle">Title</span><input id="e-title" enterkeyhint="done" maxlength="140" data-tp="fTitlePh"></label>
     <div class="row2">
       <label><span data-t="fDate">Date</span><input type="date" id="e-date" required></label>
       <label><span data-t="fTime">Time</span><input type="time" id="e-time"></label>
@@ -365,7 +396,7 @@ main{display:grid}
       <button type="button" class="btn sm" id="e-dup" data-t="dup">Duplicate</button>
       <button type="button" class="btn sm" id="e-share" data-t="share">Share</button>
     </div>
-    <div class="acts">
+    <div class="acts stick">
       <button type="button" class="btn danger" id="e-del" data-t="del">Delete</button><span class="sp"></span>
       <button type="button" class="btn" data-close data-t="cancel">Cancel</button>
       <button type="submit" class="btn pri" data-t="save">Save</button>

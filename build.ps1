@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force "$b\gen", "$b\classes", "$b\dex", "$b\lib\ar
 Invoke-Step 'Compile resources' { & "$bt\aapt2.exe" compile --dir "$root\res" -o "$b\res.zip" }
 Invoke-Step 'Link resources' {
     & "$bt\aapt2.exe" link -o "$b\base.apk" -I $jar --manifest "$root\AndroidManifest.xml" `
-        -A "$root\assets" --java "$b\gen" --min-sdk-version 26 --target-sdk-version 34 "$b\res.zip"
+        --java "$b\gen" --min-sdk-version 26 --target-sdk-version 34 "$b\res.zip"
 }
 
 $srcs = @(Get-ChildItem -Recurse "$root\src", "$b\gen" -Filter *.java | ForEach-Object FullName)
@@ -39,6 +39,14 @@ Invoke-Step 'Dex' { & "$bt\d8.bat" --release --min-api 26 --lib $jar --output "$
 
 Push-Location "$b\dex"
 try { Invoke-Step 'Add classes.dex' { & "$bt\aapt.exe" add "$b\base.apk" classes.dex | Out-Null } } finally { Pop-Location }
+
+# Page files are added here, not with aapt2 -A: on Windows aapt2 stores sub-folders with a backslash
+# (assets/js\app.js), which Android cannot find, so the app would open with no working scripts.
+Push-Location $root
+try {
+    $assets = @(Get-ChildItem -Recurse -File "assets" | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
+    Invoke-Step 'Add page files' { & "$bt\aapt.exe" add "$b\base.apk" $assets | Out-Null }
+} finally { Pop-Location }
 
 $native = "$root\native\out\arm64-v8a"
 if (Test-Path "$native\libtodoai.so") {
@@ -74,6 +82,10 @@ Invoke-Step 'Sign' {
         --out "$root\TodoCalendar.apk" "$b\aligned.apk"
 }
 Invoke-Step 'Verify' { & "$bt\apksigner.bat" verify "$root\TodoCalendar.apk" }
+# Guard: every entry must use forward slashes, and every page file must be inside.
+$check = & python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); n=[i.orig_filename for i in z.infolist()]; bad=[x for x in n if chr(92) in x]; miss=[a for a in sys.argv[2:] if a not in n]; print('bad names:',bad) if bad else None; print('missing:',miss) if miss else None; sys.exit(1 if bad or miss else 0)" "$root\TodoCalendar.apk" $assets 2>&1
+if ($LASTEXITCODE -ne 0) { throw "APK check failed: $check" }
+Write-Host "== APK check: $($assets.Count) page files present, no bad names"
 
 $size = [math]::Round((Get-Item "$root\TodoCalendar.apk").Length / 1MB, 1)
 Write-Host "Built $root\TodoCalendar.apk ($size MB)"

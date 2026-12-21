@@ -104,7 +104,7 @@ const TASKS_SCHEMA = { type: 'object', properties: { tasks: { type: 'array', ite
 const STEPS_SCHEMA = { type: 'object', properties: { steps: { type: 'array', items: { type: 'string' } } }, required: ['steps'] };
 const G_BASE = `str ::= "\\"" ( [^"\\\\\\x7F\\x00-\\x1F] | "\\\\" ["\\\\/bfnrt] ){1,120} "\\""
 ws ::= | " " | "\\n" | "\\n  "`;
-const TASKS_GBNF = `root ::= "{" ws "\\"tasks\\":" ws "[" ws ( task ( "," ws task ){0,11} )? ws "]" ws "}"
+const TASKS_GBNF = `root ::= "{" ws "\\"tasks\\":" ws "[" ws task ( "," ws task ){0,11} ws "]" ws "}"
 task ::= "{" ws "\\"title\\":" ws str "," ws "\\"date\\":" ws date "," ws "\\"time\\":" ws time "," ws "\\"priority\\":" ws prio ws "}"
 date ::= "\\"" [2] [0] [0-9] [0-9] "-" [0-1] [0-9] "-" [0-3] [0-9] "\\""
 time ::= "\\"" ( [0-2] [0-9] ":" [0-5] [0-9] )? "\\""

@@ -254,19 +254,19 @@ final class Bridge {
     }
 
     /* ---------- on-phone AI ---------- */
-    @JavascriptInterface public boolean aiHasEngine() { return Llama.AVAILABLE; }
+    @JavascriptInterface public boolean aiHasEngine() { return Llama.bundled(ctx); }
     @JavascriptInterface public String aiStatus() {
         JSONObject o = new JSONObject();
         try {
             File f = Llama.modelFile(ctx);
-            o.put("engine", Llama.AVAILABLE); o.put("installed", Llama.installed(ctx));
+            o.put("engine", Llama.bundled(ctx)); o.put("installed", Llama.installed(ctx));
             o.put("size", f.isFile() ? f.length() : 0); o.put("name", Llama.name(ctx));
         } catch (Exception ignored) { }
         return o.toString();
     }
     @JavascriptInterface public void aiRemove() { gen.execute(() -> { Llama.unload(); Llama.modelFile(ctx).delete(); }); }
     @JavascriptInterface public void aiUnload() { gen.execute(Llama::unload); }
-    @JavascriptInterface public void aiStop() { if (Llama.AVAILABLE) Llama.nativeStop(); }
+    @JavascriptInterface public void aiStop() { Llama.stop(); }
 
     @JavascriptInterface public void aiDownload(int id, String url, String key, String name) {
         if (url == null || !url.startsWith("http")) { cb(id, false, "bad address"); return; }

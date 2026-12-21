@@ -49,6 +49,11 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) { pageReady = true; }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
+                android.util.Log.println(m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR ? android.util.Log.ERROR : android.util.Log.INFO,
+                        "TodoWeb", m.message() + " @" + m.sourceId().replaceAll(".*/", "") + ":" + m.lineNumber());
+                return true;
+            }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 try {
                     forResult(p.createIntent(), (code, data) -> cb.onReceiveValue(FileChooserParams.parseResult(code, data)));
