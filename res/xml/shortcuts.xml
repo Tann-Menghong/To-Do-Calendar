@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="add" android:enabled="true" android:icon="@drawable/sc_add"
+        android:shortcutShortLabel="@string/add_task" android:shortcutLongLabel="@string/add_task">
+        <intent android:action="app.todocalendar.ADD" android:targetPackage="app.todocalendar" android:targetClass="app.todocalendar.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="today" android:enabled="true" android:icon="@drawable/sc_today"
+        android:shortcutShortLabel="@string/today" android:shortcutLongLabel="@string/today">
+        <intent android:action="app.todocalendar.TODAY" android:targetPackage="app.todocalendar" android:targetClass="app.todocalendar.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="ai" android:enabled="true" android:icon="@drawable/sc_ai"
+        android:shortcutShortLabel="@string/ai" android:shortcutLongLabel="@string/ai">
+        <intent android:action="app.todocalendar.AI" android:targetPackage="app.todocalendar" android:targetClass="app.todocalendar.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,15 @@
+# signing: never commit
+*.keystore
+*.jks
+signing.local.ps1
+# build output
+build/
+*.apk
+*.idsig
+native/build-*/
+native/out/
+# models and local data
+*.gguf
+companion/data/
+companion/config.json
+__pycache__/

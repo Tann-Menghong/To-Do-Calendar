@@ -1,0 +1,176 @@
+/* English and Khmer text, plus date/number formatting that follows the language setting. */
+(function (root) {
+'use strict';
+const D = {
+  app: ['To-do Calendar', 'ប្រតិទិនការងារ'],
+  nextUp: ['Next up', 'បន្ទាប់'], pinned: ['Pinned', 'បានខ្ទាស់'], nothingUp: ['Nothing coming up', 'គ្មានអ្វីខាងមុខ'],
+  allClear: ['All clear', 'ទំនេរ'], addHint: ['Add a task with a date to start a countdown', 'បន្ថែមការងារដែលមានកាលបរិច្ឆេទ ដើម្បីចាប់ផ្តើមរាប់ថយក្រោយ'],
+  days: ['days', 'ថ្ងៃ'], hours: ['hours', 'ម៉ោង'], min: ['min', 'នាទី'], sec: ['sec', 'វិនាទី'],
+  leftToday: ['{n} left today', 'នៅសល់ {n} ថ្ងៃនេះ'], overdueN: ['{n} overdue', 'ហួសកំណត់ {n}'], timesUp: ["Time's up", 'ដល់ពេលហើយ'],
+  today: ['Today', 'ថ្ងៃនេះ'], month: ['Month', 'ខែ'], week: ['Week', 'សប្តាហ៍'], agenda: ['Agenda', 'កាលវិភាគ'], year: ['Year', 'ឆ្នាំ'],
+  prev: ['Previous', 'មុន'], next: ['Next', 'បន្ទាប់'],
+  tDay: ['Day', 'ថ្ងៃ'], tUp: ['Upcoming', 'ខាងមុខ'], tLate: ['Overdue', 'ហួសកំណត់'], tAll: ['All', 'ទាំងអស់'], tDone: ['Done', 'រួចរាល់'], tEvents: ['Countdowns', 'រាប់ថយក្រោយ'],
+  search: ['Search tasks', 'ស្វែងរកការងារ'], quickPh: ['Quick add: "Gym tomorrow 6pm #Personal"', 'បន្ថែមរហ័ស៖ "ប្រជុំ ថ្ងៃស្អែក ម៉ោង៩ ព្រឹក"'],
+  add: ['Add', 'បន្ថែម'], sortTime: ['By time', 'តាមពេល'], sortPrio: ['By priority', 'តាមអាទិភាព'], sortName: ['By name', 'តាមឈ្មោះ'],
+  select: ['Select', 'ជ្រើសរើស'], allCats: ['All', 'ទាំងអស់'],
+  eDay: ['Nothing on this day. Tap + to add a task.', 'គ្មានការងារនៅថ្ងៃនេះទេ។ ចុច + ដើម្បីបន្ថែម។'],
+  eUp: ['No upcoming tasks.', 'គ្មានការងារខាងមុខទេ។'], eLate: ['Nothing overdue. Nice work.', 'គ្មានអ្វីហួសកំណត់ទេ។ ល្អណាស់!'],
+  eAll: ['No tasks yet. Tap + to add your first one.', 'មិនទាន់មានការងារទេ។ ចុច + ដើម្បីបន្ថែម។'],
+  eDone: ['Finished tasks will show up here.', 'ការងារដែលបានធ្វើរួចនឹងបង្ហាញនៅទីនេះ។'],
+  eEvents: ['Add a countdown for an exam, a trip or a big day.', 'បន្ថែមការរាប់ថយក្រោយសម្រាប់ការប្រឡង ដំណើរកម្សាន្ត ឬថ្ងៃសំខាន់។'],
+  noMatch: ['No tasks match your search.', 'រកមិនឃើញការងារទេ។'],
+  allDay: ['All day', 'ពេញមួយថ្ងៃ'], late: ['late', 'យឺត'], doneW: ['Done', 'រួច'], missed: ['Missed', 'ខកខាន'], nowW: ['now', 'ឥឡូវ'],
+  holiday: ['Holiday', 'ថ្ងៃឈប់សម្រាក'], repeats: ['Repeats', 'ធ្វើម្តងទៀត'],
+  newTask: ['New task', 'ការងារថ្មី'], editTask: ['Edit task', 'កែការងារ'], newEvent: ['New countdown', 'ការរាប់ថយក្រោយថ្មី'], editEvent: ['Edit countdown', 'កែការរាប់ថយក្រោយ'],
+  kindTask: ['To-do', 'ការងារ'], kindEvent: ['Countdown', 'រាប់ថយក្រោយ'],
+  fTitle: ['Title', 'ចំណងជើង'], fTitlePh: ['What needs doing?', 'ត្រូវធ្វើអ្វី?'], fDate: ['Date', 'កាលបរិច្ឆេទ'], fTime: ['Time', 'ម៉ោង'],
+  timeHint: ['Leave the time empty for all day.', 'ទុកម៉ោងទទេ សម្រាប់ពេញមួយថ្ងៃ។'],
+  fRepeat: ['Repeat', 'ធ្វើម្តងទៀត'], rNone: ['Never', 'មិនធ្វើម្តងទៀត'], rDay: ['Every day', 'រាល់ថ្ងៃ'], rWkd: ['Weekdays (Mon–Fri)', 'ថ្ងៃធ្វើការ (ច័ន្ទ–សុក្រ)'],
+  rWeek: ['Every week', 'រាល់សប្តាហ៍'], rMonth: ['Every month', 'រាល់ខែ'], rYear: ['Every year', 'រាល់ឆ្នាំ'],
+  everyN: ['Every', 'រៀងរាល់'], uday: ['days', 'ថ្ងៃ'], uweek: ['weeks', 'សប្តាហ៍'], umonth: ['months', 'ខែ'], uyear: ['years', 'ឆ្នាំ'],
+  until: ['Until (optional)', 'រហូតដល់ (ស្រេចចិត្ត)'], onDays: ['On', 'នៅថ្ងៃ'],
+  fRems: ['Reminders', 'ការរំលឹក'], remAt: ['At time', 'ទាន់ពេល'], uMin: ['{n} min', '{n} នាទី'], uHr: ['{n} h', '{n} ម៉ោង'], uDays: ['{n} day', '{n} ថ្ងៃ'],
+  before: ['before', 'មុន'], fNag: ['Keep reminding until done', 'រំលឹករហូតដល់ធ្វើរួច'], off: ['Off', 'បិទ'], nagEvery: ['Every {n} min', 'រៀងរាល់ {n} នាទី'],
+  fAlarm: ['Alarm style: full screen and loud', 'ជាសំឡេងរោទិ៍៖ ពេញអេក្រង់ និងឮខ្លាំង'],
+  fPrio: ['Priority', 'អាទិភាព'], pLow: ['Low', 'ទាប'], pNormal: ['Normal', 'ធម្មតា'], pHigh: ['High', 'ខ្ពស់'],
+  fCat: ['Category', 'ប្រភេទ'], noCat: ['None', 'គ្មាន'], fSubs: ['Checklist', 'បញ្ជីជំហាន'], addStep: ['Add a step', 'បន្ថែមជំហាន'],
+  aiSteps: ['Break into steps with AI', 'បំបែកជាជំហានដោយ AI'], fNotes: ['Notes', 'កំណត់ចំណាំ'], fPin: ['Show in the big countdown', 'បង្ហាញក្នុងការរាប់ថយក្រោយធំ'],
+  save: ['Save', 'រក្សាទុក'], cancel: ['Cancel', 'បោះបង់'], del: ['Delete', 'លុប'], dup: ['Duplicate', 'ចម្លង'], share: ['Share', 'ចែករំលែក'],
+  focus: ['Focus', 'ផ្តោតអារម្មណ៍'], later: ['Remind me later', 'រំលឹកពេលក្រោយ'], in5: ['In 5 minutes', '៥ នាទីទៀត'], in60: ['In 1 hour', '១ ម៉ោងទៀត'],
+  tmrMorning: ['Tomorrow morning', 'ព្រឹកស្អែក'], close: ['Close', 'បិទ'],
+  added: ['Task added', 'បានបន្ថែមការងារ'], saved: ['Saved', 'បានរក្សាទុក'], trashed: ['Moved to trash', 'បានដាក់ក្នុងធុងសំរាម'],
+  markedDone: ['Marked done', 'បានធ្វើរួច'], undo: ['Undo', 'មិនធ្វើវិញ'], movedTo: ['Moved to {d}', 'បានផ្លាស់ទៅ {d}'],
+  snoozed: ['I\'ll remind you at {t}', 'នឹងរំលឹកនៅ {t}'], copied: ['Copied', 'បានចម្លង'], nSelected: ['{n} selected', 'បានជ្រើស {n}'],
+  complete: ['Complete', 'ធ្វើរួច'], move: ['Move', 'ផ្លាស់'], moveTo: ['Move to date', 'ផ្លាស់ទៅថ្ងៃ'],
+  settings: ['Settings', 'ការកំណត់'], sGeneral: ['General', 'ទូទៅ'], language: ['Language', 'ភាសា'], khNum: ['Khmer numerals', 'លេខខ្មែរ'],
+  weekStart: ['Week starts on', 'សប្តាហ៍ចាប់ផ្តើមថ្ងៃ'], sunday: ['Sunday', 'អាទិត្យ'], monday: ['Monday', 'ច័ន្ទ'],
+  holidays: ['Show Cambodian public holidays', 'បង្ហាញថ្ងៃឈប់សម្រាកសាធារណៈ'],
+  holNote: ['Holidays for 2026 and 2027 from the published schedule. Lunar dates can change.', 'ថ្ងៃឈប់សម្រាកឆ្នាំ ២០២៦ និង ២០២៧ តាមអនុក្រឹត្យ។ ថ្ងៃតាមចន្ទគតិអាចផ្លាស់ប្តូរ។'],
+  theme: ['Theme', 'រចនាប័ទ្ម'], tSystem: ['Phone setting', 'តាមទូរស័ព្ទ'], tLight: ['Light', 'ភ្លឺ'], tDark: ['Dark', 'ងងឹត'],
+  accent: ['Colour', 'ពណ៌'], textSize: ['Text size', 'ទំហំអក្សរ'],
+  sReminders: ['Reminders', 'ការរំលឹក'], defRems: ['Default reminders for new tasks', 'ការរំលឹកលំនាំដើមសម្រាប់ការងារថ្មី'],
+  allDayTime: ['Reminder time for all-day tasks', 'ម៉ោងរំលឹកសម្រាប់ការងារពេញមួយថ្ងៃ'], snoozeLen: ['Snooze length', 'រយៈពេលពន្យារ'],
+  summaryT: ['Morning summary', 'សេចក្តីសង្ខេបពេលព្រឹក'], ongoing: ['Countdown in the notification bar', 'រាប់ថយក្រោយក្នុងរបារជូនដំណឹង'],
+  badge: ['Overdue count on the app icon', 'ចំនួនហួសកំណត់លើរូបកម្មវិធី'],
+  badgeNote: ['Uses a silent notification: that is how Android shows a count on the icon.', 'ប្រើការជូនដំណឹងស្ងាត់ ដែល Android ប្រើដើម្បីបង្ហាញចំនួនលើរូប។'],
+  testRem: ['Send a test reminder', 'ផ្ញើការរំលឹកសាកល្បង'], testSent: ['A test reminder arrives in 5 seconds', 'ការរំលឹកសាកល្បងនឹងមកក្នុង ៥ វិនាទី'],
+  soundRem: ['Reminder sound and vibration', 'សំឡេង និងការញ័រនៃការរំលឹក'], soundAlarm: ['Alarm sound', 'សំឡេងរោទិ៍'],
+  ckNotif: ['Notifications', 'ការជូនដំណឹង'], ckExact: ['Exact reminder times', 'ពេលវេលារំលឹកត្រឹមត្រូវ'], ckBatt: ['Runs in the background', 'ដំណើរការនៅផ្ទៃខាងក្រោយ'],
+  ckFull: ['Full-screen alarms', 'សំឡេងរោទិ៍ពេញអេក្រង់'], ckOk: ['On', 'បើក'], ckFix: ['Off: tap to fix', 'បិទ៖ ចុចដើម្បីកែ'],
+  battNote: ['Oppo, Vivo, Xiaomi and Samsung phones often stop reminders to save battery. Let the app run in the background.', 'ទូរស័ព្ទ Oppo, Vivo, Xiaomi និង Samsung តែងបញ្ឈប់ការរំលឹកដើម្បីសន្សំថ្ម។ សូមអនុញ្ញាតឱ្យកម្មវិធីដំណើរការនៅផ្ទៃខាងក្រោយ។'],
+  vivoNote: ['On iQOO and vivo phones: open Settings → Battery → Background power consumption management, find To-do Calendar and choose Allow. Then turn on Autostart for it under Settings → Apps.', 'នៅលើទូរស័ព្ទ iQOO និង vivo៖ បើក ការកំណត់ → ថ្ម → ការគ្រប់គ្រងការប្រើថាមពលនៅផ្ទៃខាងក្រោយ ស្វែងរក To-do Calendar ហើយជ្រើស អនុញ្ញាត។ បន្ទាប់មកបើក ចាប់ផ្តើមដោយស្វ័យប្រវត្តិ ក្នុង ការកំណត់ → កម្មវិធី។'],
+  appInfo: ['Open app settings', 'បើកការកំណត់កម្មវិធី'],
+  dlModel: ['Model to copy from the PC', 'ម៉ូដែលសម្រាប់ចម្លងពីកុំព្យូទ័រ'], recFor: ['Recommended for this phone: {m}', 'ណែនាំសម្រាប់ទូរស័ព្ទនេះ៖ {m}'],
+  connectFirst: ['Connect to your PC first to see its models.', 'សូមភ្ជាប់កុំព្យូទ័រជាមុនសិន ដើម្បីមើលម៉ូដែល។'],
+  sCats: ['Categories', 'ប្រភេទ'], addCat: ['Add category', 'បន្ថែមប្រភេទ'], catName: ['Name', 'ឈ្មោះ'],
+  sAI: ['AI assistant', 'ជំនួយការ AI'], aiEngine: ['Run AI on', 'ដំណើរការ AI លើ'],
+  eAuto: ['PC when reachable, otherwise phone', 'កុំព្យូទ័រពេលភ្ជាប់បាន បើមិនដូច្នោះទេ ទូរស័ព្ទ'], ePhone: ['Phone only', 'តែទូរស័ព្ទ'], ePC: ['PC only', 'តែកុំព្យូទ័រ'],
+  phoneModel: ['Phone model', 'ម៉ូដែលលើទូរស័ព្ទ'], notInstalled: ['Not installed', 'មិនទាន់ដំឡើង'], installedSz: ['Installed, {s}', 'បានដំឡើង {s}'],
+  getFromPC: ['Download from PC', 'ទាញយកពីកុំព្យូទ័រ'], importModel: ['Import .gguf file', 'នាំចូលឯកសារ .gguf'], removeModel: ['Remove', 'លុប'],
+  downloading: ['Downloading {p}%', 'កំពុងទាញយក {p}%'], copying: ['Copying {p}%', 'កំពុងចម្លង {p}%'],
+  noEngine: ['This phone build has no AI engine.', 'កំណែនេះគ្មានម៉ាស៊ីន AI ទេ។'],
+  pcAddr: ['PC address', 'អាសយដ្ឋានកុំព្យូទ័រ'], pcKey: ['PC key', 'លេខកូដកុំព្យូទ័រ'], pcModel: ['PC model', 'ម៉ូដែលលើកុំព្យូទ័រ'],
+  testConn: ['Test connection', 'សាកល្បងការតភ្ជាប់'], connOk: ['Connected to {n}', 'បានភ្ជាប់ទៅ {n}'], connFail: ["Can't reach the PC: {e}", 'មិនអាចភ្ជាប់កុំព្យូទ័រ៖ {e}'],
+  pcHelp: ['On the PC, open start-companion.bat in the todo-calendar folder. It shows the address and the key. The phone and PC must be on the same Wi-Fi.', 'នៅលើកុំព្យូទ័រ បើក start-companion.bat ក្នុងថត todo-calendar។ វាបង្ហាញអាសយដ្ឋាន និងលេខកូដ។ ទូរស័ព្ទ និងកុំព្យូទ័រត្រូវនៅលើ Wi-Fi តែមួយ។'],
+  sSync: ['Sync with PC', 'ធ្វើសមកាលកម្មជាមួយកុំព្យូទ័រ'], syncNow: ['Sync now', 'ធ្វើសមកាលកម្មឥឡូវ'], autoSync: ['Sync when the app opens', 'ធ្វើសមកាលកម្មពេលបើកកម្មវិធី'],
+  lastSync: ['Last sync: {t}', 'សមកាលកម្មចុងក្រោយ៖ {t}'], never: ['never', 'មិនទាន់'], synced: ['Synced with PC', 'បានធ្វើសមកាលកម្ម'], syncFail: ["Sync failed: {e}", 'សមកាលកម្មបរាជ័យ៖ {e}'],
+  sData: ['Your data', 'ទិន្នន័យរបស់អ្នក'], backup: ['Back up to a file', 'បម្រុងទុកជាឯកសារ'], restore: ['Restore from a backup', 'ស្តារពីឯកសារបម្រុង'],
+  exportCsv: ['Export as a spreadsheet (CSV)', 'នាំចេញជាតារាង (CSV)'], importIcs: ['Import a calendar (.ics)', 'នាំចូលប្រតិទិន (.ics)'],
+  backupNote: ['Pick Google Drive in the file picker to keep the backup online.', 'ជ្រើស Google Drive ក្នុងផ្ទាំងជ្រើសឯកសារ ដើម្បីរក្សាទុកលើអ៊ីនធឺណិត។'],
+  backedUp: ['Backup saved', 'បានរក្សាទុកការបម្រុង'], restored: ['Merged {n} tasks from the backup', 'បានបញ្ចូល {n} ការងារពីការបម្រុង'],
+  imported: ['Imported {n} events', 'បាននាំចូល {n} ព្រឹត្តិការណ៍'], badFile: ["That file couldn't be read", 'មិនអាចអានឯកសារនេះបានទេ'],
+  trash: ['Trash', 'ធុងសំរាម'], trashEmpty: ['Trash is empty.', 'ធុងសំរាមទទេ។'], restoreW: ['Restore', 'ស្តារ'], delForever: ['Delete forever', 'លុបជារៀងរហូត'],
+  trashNote: ['Items are deleted for good after 30 days.', 'ធាតុនឹងត្រូវលុបជារៀងរហូតបន្ទាប់ពី ៣០ ថ្ងៃ។'], emptyTrash: ['Empty trash', 'សម្អាតធុងសំរាម'],
+  sSecurity: ['App lock', 'សោកម្មវិធី'], lockOn: ['Lock the app with a PIN', 'ចាក់សោកម្មវិធីដោយ PIN'], changePin: ['Change PIN', 'ប្តូរ PIN'],
+  useBio: ['Unlock with fingerprint or face', 'ដោះសោដោយស្នាមម្រាមដៃ ឬមុខ'], enterPin: ['Enter your PIN', 'បញ្ចូល PIN'],
+  newPin: ['Choose a 4 to 6 digit PIN', 'ជ្រើស PIN ៤ ដល់ ៦ ខ្ទង់'], confirmPin: ['Enter the PIN again', 'បញ្ចូល PIN ម្តងទៀត'],
+  wrongPin: ['Wrong PIN', 'PIN មិនត្រឹមត្រូវ'], pinMismatch: ["The PINs don't match", 'PIN មិនដូចគ្នា'], unlock: ['Unlock', 'ដោះសោ'], useFinger: ['Use fingerprint', 'ប្រើស្នាមម្រាមដៃ'],
+  sFocus: ['Focus timer', 'ម៉ោងផ្តោតអារម្មណ៍'], focusWork: ['Focus length', 'រយៈពេលផ្តោត'], focusBreak: ['Break length', 'រយៈពេលសម្រាក'],
+  start: ['Start', 'ចាប់ផ្តើម'], pause: ['Pause', 'ផ្អាក'], resume: ['Resume', 'បន្ត'], stop: ['Stop', 'បញ្ឈប់'], focusing: ['Focus', 'ផ្តោត'], breakW: ['Break', 'សម្រាក'],
+  focusDone: ['Focus session done. Take a break.', 'ចប់ពេលផ្តោតហើយ។ សម្រាកបន្តិច។'], breakDone: ['Break over. Ready for the next one?', 'ចប់ពេលសម្រាកហើយ។ ត្រៀមខ្លួនសម្រាប់លើកបន្ទាប់?'],
+  sAbout: ['About', 'អំពី'], version: ['Version {v}', 'កំណែ {v}'], checkUpd: ['Check for updates', 'ពិនិត្យរកកំណែថ្មី'], autoUpd: ['Check for updates once a day', 'ពិនិត្យរកកំណែថ្មីម្តងក្នុងមួយថ្ងៃ'],
+  upToDate: ['You have the latest version.', 'អ្នកមានកំណែចុងក្រោយហើយ។'], updAvail: ['Version {v} is available', 'មានកំណែ {v} ហើយ'], download: ['Download', 'ទាញយក'],
+  updFail: ["Couldn't check for updates", 'មិនអាចពិនិត្យរកកំណែថ្មីបានទេ'], projectPage: ['Project page on GitHub', 'ទំព័រគម្រោងលើ GitHub'],
+  stats: ['Stats', 'ស្ថិតិ'], guide: ['Show the quick guide', 'បង្ហាញការណែនាំខ្លី'],
+  doneWeek: ['Done this week', 'រួចសប្តាហ៍នេះ'], streak: ['Day streak', 'ថ្ងៃជាប់គ្នា'], onTime: ['On time', 'ទាន់ពេល'], focusWeek: ['Focus this week', 'ផ្តោតសប្តាហ៍នេះ'],
+  weeksTitle: ['Tasks done per week', 'ការងារបានធ្វើរួចក្នុងមួយសប្តាហ៍'], byCat: ['Done by category', 'បានធ្វើរួចតាមប្រភេទ'], totalDone: ['{n} done in total', 'សរុប {n} បានធ្វើរួច'],
+  aiTitle: ['AI assistant', 'ជំនួយការ AI'], aiPh: ['Plan or ask: "Exam Friday, gym 3 times this week"', 'រៀបចំ ឬសួរ៖ "ប្រឡងថ្ងៃសុក្រ ហាត់ប្រាណ ៣ ដង"'],
+  aiSend: ['Ask', 'សួរ'], aiMake: ['Make tasks', 'បង្កើតការងារ'], aiPlanDay: ['Plan my day', 'រៀបចំថ្ងៃនេះ'], aiFirst: ['What should I do first?', 'គួរធ្វើអ្វីមុន?'],
+  aiWeek: ['Summarise my week', 'សង្ខេបសប្តាហ៍នេះ'], aiAddSel: ['Add {n} tasks', 'បន្ថែម {n} ការងារ'], aiThinking: ['Thinking…', 'កំពុងគិត…'],
+  aiLoading: ['Loading the phone model…', 'កំពុងផ្ទុកម៉ូដែល…'], aiOnPhone: ['Phone · {m}', 'ទូរស័ព្ទ · {m}'], aiOnPC: ['PC · {m}', 'កុំព្យូទ័រ · {m}'],
+  aiNone: ['No AI is ready. In Settings, download the phone model or connect your PC.', 'មិនទាន់មាន AI ទេ។ ក្នុងការកំណត់ ទាញយកម៉ូដែល ឬភ្ជាប់កុំព្យូទ័រ។'],
+  aiKhmer: ["This phone model can't write Khmer well. In Settings, copy qwen3.5:4b from your PC, or connect to the PC.", 'ម៉ូដែលនេះមិនអាចសរសេរខ្មែរបានល្អទេ។ ក្នុងការកំណត់ ចម្លង qwen3.5:4b ពីកុំព្យូទ័រ ឬភ្ជាប់កុំព្យូទ័រ។'],
+  aiErr: ['AI problem: {e}', 'បញ្ហា AI៖ {e}'], aiAdded: ['Added {n} tasks', 'បានបន្ថែម {n} ការងារ'], aiNoTasks: ["The AI didn't find any tasks in that.", 'AI រកមិនឃើញការងារទេ។'],
+  aiStepsAdded: ['Added {n} steps', 'បានបន្ថែម {n} ជំហាន'], aiCheck: ['AI can make mistakes. Check the dates before adding.', 'AI អាចខុស។ សូមពិនិត្យកាលបរិច្ឆេទមុនបន្ថែម។'],
+  ob1t: ['Plan your days', 'រៀបចំថ្ងៃរបស់អ្នក'], ob1b: ['Add tasks with a date and a time. The calendar shows each day at a glance, with Cambodian holidays.', 'បន្ថែមការងារជាមួយកាលបរិច្ឆេទ និងម៉ោង។ ប្រតិទិនបង្ហាញថ្ងៃនីមួយៗ រួមទាំងថ្ងៃឈប់សម្រាក។'],
+  ob2t: ['Never miss a deadline', 'កុំឱ្យខកខានពេលកំណត់'], ob2b: ['Every task counts down. Reminders arrive on time, even when the app is closed.', 'ការងារនីមួយៗរាប់ថយក្រោយ។ ការរំលឹកមកទាន់ពេល ទោះបិទកម្មវិធីក៏ដោយ។'],
+  ob3t: ['Let AI help', 'ឱ្យ AI ជួយ'], ob3b: ['Type or say a plan and the assistant turns it into tasks. It runs on your phone or on your PC.', 'វាយ ឬនិយាយផែនការ ហើយជំនួយការនឹងបង្កើតជាការងារ។ វាដំណើរការលើទូរស័ព្ទ ឬកុំព្យូទ័រ។'],
+  begin: ['Get started', 'ចាប់ផ្តើម'], allowBg: ['Allow background reminders', 'អនុញ្ញាតការរំលឹកនៅផ្ទៃខាងក្រោយ'], skip: ['Skip', 'រំលង'],
+  voiceFail: ["Voice input isn't available on this phone.", 'ទូរស័ព្ទនេះមិនមានការបញ្ចូលសំឡេងទេ។'], speak: ['Speak', 'និយាយ'],
+  remDue: ['Due {t}', 'ដល់កំណត់ {t}'], sumTitle: ['Today: {n} tasks', 'ថ្ងៃនេះ៖ {n} ការងារ'], sumTitle1: ['Today: 1 task', 'ថ្ងៃនេះ៖ ១ ការងារ'],
+  late1: ['overdue', 'ហួសកំណត់'], focusOn: ['Focusing on {t}', 'កំពុងផ្តោតលើ {t}'], focusFree: ['Focus session', 'ពេលផ្តោតអារម្មណ៍'],
+  minutesW: ['minutes', 'នាទី'], doneOf: ['{a}/{b}', '{a}/{b}'], noTitle: ['Add a title first', 'សូមបញ្ចូលចំណងជើងសិន'],
+  dragHint: ['Drop on a day to move', 'ទម្លាក់លើថ្ងៃដើម្បីផ្លាស់'], loadFail: ['Loading took too long', 'ផ្ទុកយូរពេក']
+};
+
+const S = { lang: 'en', khNum: false };
+function t(k, v) {
+  const e = D[k]; let s = e ? (S.lang === 'km' ? e[1] : e[0]) : k;
+  if (v) s = s.replace(/\{(\w+)\}/g, (_, n) => v[n] != null ? num(v[n]) : '');
+  return s;
+}
+const KH = '០១២៣៤៥៦៧៨៩';
+function num(x) { const s = String(x); return S.khNum ? s.replace(/\d/g, d => KH[d]) : s; }
+function loc() { return S.lang === 'km' ? 'km-KH' : 'en'; }
+/* Khmer names are built in: Khmer date data differs between phones and browsers. */
+const KM_MON = ['មករា', 'កុម្ភៈ', 'មីនា', 'មេសា', 'ឧសភា', 'មិថុនា', 'កក្កដា', 'សីហា', 'កញ្ញា', 'តុលា', 'វិច្ឆិកា', 'ធ្នូ'];
+const KM_DAY = ['អាទិត្យ', 'ច័ន្ទ', 'អង្គារ', 'ពុធ', 'ព្រហស្បតិ៍', 'សុក្រ', 'សៅរ៍'];
+const KM_NARROW = ['អា', 'ច', 'អ', 'ពុ', 'ព្រ', 'សុ', 'ស'];
+/* fmt(date, Intl-style options): weekday, day, month, year, hour+minute */
+function fmt(d, o = {}) {
+  if (!(d instanceof Date) || isNaN(d)) return '';
+  if (S.lang !== 'km') {
+    try { return num(d.toLocaleString('en', o)); } catch (e) { return d.toDateString(); }
+  }
+  const parts = [];
+  if (o.weekday) parts.push(o.weekday === 'narrow' ? KM_NARROW[d.getDay()] : (o.weekday === 'long' ? 'ថ្ងៃ' : '') + KM_DAY[d.getDay()]);
+  if (o.day) parts.push(num(d.getDate()));
+  if (o.month) parts.push(KM_MON[d.getMonth()]);
+  if (o.year) parts.push(num(d.getFullYear()));
+  if (o.hour) parts.push(kmTime(d.getHours(), d.getMinutes()));
+  return parts.join(' ');
+}
+function kmTime(h, m) {
+  const p = h < 12 ? 'ព្រឹក' : h < 18 ? 'រសៀល' : 'យប់';
+  return num((h % 12 || 12) + ':' + String(m).padStart(2, '0')) + ' ' + p;
+}
+function fDate(k, o = { weekday: 'short', month: 'short', day: 'numeric' }) {
+  try { return fmt(TL.pk(k), o); } catch (e) { return k; }
+}
+function fTime(s) {
+  if (!s) return t('allDay');
+  return fmt(TL.hm(new Date(2000, 0, 1), s), { hour: 'numeric', minute: '2-digit' }) || s;
+}
+function fClock(d) { return fmt(d, { hour: 'numeric', minute: '2-digit' }); }
+function fMonth(d) { return fmt(d, { month: 'long', year: 'numeric' }); }
+function fWeekdays(start) {
+  const out = [];
+  for (let i = 0; i < 7; i++) out.push(fmt(new Date(2026, 1, 1 + ((start + i) % 7)), { weekday: 'narrow' })); // Feb 1 2026 = Sunday
+  return out;
+}
+function remLabel(m) {
+  if (m === 0) return t('remAt');
+  if (m < 60) return t('uMin', { n: m });
+  if (m < 1440) return t('uHr', { n: m / 60 });
+  return t('uDays', { n: m / 1440 });
+}
+function repeatLabel(r) {
+  if (!r) return t('rNone');
+  const n = r.n > 1 ? r.n : 0;
+  if (r.f === 'wkd') return t('rWkd');
+  if (n) return `${t('everyN')} ${num(n)} ${t('u' + r.f)}`;
+  if (r.f === 'week' && r.days && r.days.length) return t('rWeek') + ' · ' + r.days.map(d => fmt(new Date(2026, 1, 1 + d), { weekday: 'short' })).join(', ');
+  return t({ day: 'rDay', week: 'rWeek', month: 'rMonth', year: 'rYear' }[r.f]);
+}
+root.I18N = { D, S, t, num, loc, fmt, fClock, fDate, fTime, fMonth, fWeekdays, remLabel, repeatLabel };
+})(typeof window !== 'undefined' ? window : globalThis);

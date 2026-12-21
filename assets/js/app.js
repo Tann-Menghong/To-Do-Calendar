@@ -1,0 +1,999 @@
+/* To-do Calendar: the interface. Logic lives in logic.js, text in i18n.js, Android in native.js. */
+{
+'use strict';
+const L = window.TL, I = window.I18N, N = window.NATIVE, H = window.HOLIDAYS, t = I.t;
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const VERSION = N.version();
+const REPO = 'Tann-Menghong/todo-calendar';
+const ACCENTS = { // light hot, light hot2, dark hot, dark hot2
+  vermilion: ['#d63a22', '#b52d18', '#b8321d', '#922615'], ocean: ['#1f6fb2', '#185a91', '#1d5f99', '#144a78'],
+  plum: ['#8e3b8f', '#73306f', '#7a3279', '#5e255d'], forest: ['#2e7d4f', '#246640', '#2a6e46', '#1d5232'],
+  graphite: ['#3c4048', '#2c2f35', '#4a4f59', '#363a42'] };
+const REM_CHOICES = [0, 5, 10, 30, 60, 120, 1440, 2880];
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const FLAG = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>';
+const X = '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+
+let store, S;
+const ui = { view: 'day', sel: L.todayKey(), month: null, cat: '', select: false, picked: new Set(), editing: null, occ: null,
+  draft: null, heroKey: null, heroDue: 0, lastTick: Date.now(), lastDay: L.todayKey(), awayAt: 0, panel: null, undo: null, suppress: 0, focus: null };
+
+const mk = (t, k) => ({ t, k, due: L.dueAt(t, k), done: L.isDone(t, k), key: t.id + '@' + k });
+const live = () => store.tasks.filter(x => !x.deleted);
+const catOf = id => store.cats.find(c => c.id === id);
+const catName = c => c ? (S.lang === 'km' && c.km ? c.km : c.name) : '';
+const byId = id => store.tasks.find(x => x.id === id);
+const firstOfMonth = k => { const d = L.pk(k); d.setDate(1); return d; };
+
+/* ---------- storage ---------- */
+function persist() {
+  N.save(JSON.stringify(store));
+  syncNative();
+}
+function applyInbox() {
+  const box = N.takeInbox(); let n = 0;
+  for (const a of box) {
+    const x = byId(a.id); if (!x) continue;
+    if (a.a === 'done') { setDone(x, a.occ || x.date, true, a.at); n++; }
+    else if (a.a === 'snooze') { x.snooze[a.occ || x.date] = a.at; x.up = Date.now(); n++; }
+  }
+  if (n) persist();
+}
+
+/* ---------- text helpers ---------- */
+function pill(ms) {
+  const { abs } = Math, s = Math.floor(abs(ms) / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  const n = I.num;
+  const v = d ? `${n(d)}d ${n(h)}h` : h ? `${n(h)}h ${n(m)}m` : m ? `${n(m)}m ${n(String(x).padStart(2, '0'))}s` : `${n(x)}s`;
+  return S.lang === 'km' ? v.replace(/d/g, 'ថ').replace(/h/g, 'ម').replace(/m/g, 'ន').replace(/s/g, 'វ') : v;
+}
+const whenText = i => I.fDate(i.k, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + I.fTime(i.t.time);
+const remText = (x, k) => (x.time ? t('remDue', { t: I.fTime(x.time) }) : t('allDay')) + ' · ' + I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' });
+const sumText = list => ({ title: list.length === 1 ? t('sumTitle1') : t('sumTitle', { n: list.length }),
+  text: list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ') });
+
+/* ---------- native sync: reminders, countdown, widget, badge ---------- */
+function syncNative() {
+  if (!N.isApp) return;
+  const now = Date.now(), today = L.todayKey(now);
+  N.setReminders({ items: L.reminders(store, now, remText, sumText).slice(0, 400),
+    labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } });
+  const up = L.upcoming(store.tasks, now, 2).slice(0, 30).map(i => ({ title: i.t.title, at: i.due, when: whenText(i) }));
+  N.setCountdown(S.ongoing ? up : []);
+  const todays = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').sort((a, b) => a.due - b.due);
+  const late = L.lateList(store.tasks, now).length, h = heroItem(now);
+  const ac = ACCENTS[S.accent] || ACCENTS.vermilion;
+  N.setWidget({ label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { title: h.t.title, at: h.due, when: whenText(h) } : null,
+    up: up.slice(0, 12), today: todays.slice(0, 5).map(i => (i.t.time ? I.fTime(i.t.time) : t('allDay')) + '  ' + i.t.title).join('\n') || t('eDay'),
+    late: late ? t('overdueN', { n: late }) : '', color: ac[0] });
+  N.setBadge(S.badge ? late : 0, t('overdueN', { n: late }));
+}
+
+/* ---------- theme and text ---------- */
+function dark() { return S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches); }
+function applyTheme() {
+  const d = dark(), ac = ACCENTS[S.accent] || ACCENTS.vermilion, r = document.documentElement;
+  r.dataset.theme = d ? 'dark' : 'light';
+  r.style.setProperty('--hot', d ? ac[2] : ac[0]);
+  r.style.setProperty('--hot2', d ? ac[3] : ac[1]);
+  r.style.setProperty('--fs', (S.size || 100) / 100);
+  r.lang = S.lang === 'km' ? 'km' : 'en';
+  N.setBars(d ? ac[2] : ac[0], d ? '#17100e' : '#ffffff', !d);
+}
+function applyText() {
+  I.S.lang = S.lang; I.S.khNum = S.khNum;
+  $$('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  $$('[data-tp]').forEach(e => { e.placeholder = t(e.dataset.tp); });
+  $$('[data-ta]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.ta)); });
+  document.title = t('app');
+}
+
+/* ---------- hero countdown ---------- */
+function heroItem(now) {
+  const up = L.upcoming(store.tasks, now, 1);
+  return up.find(i => i.t.pin) || up.find(i => i.t.kind !== 'event') || up[0] || null;
+}
+function renderHero(now) {
+  const h = heroItem(now), k = h ? h.key + h.t.title + h.t.time + h.t.pin : '';
+  if (k !== ui.heroKey) {
+    ui.heroKey = k; ui.heroDue = h ? h.due : 0;
+    $('#h-lab').textContent = h ? (h.t.pin ? t('pinned') : t('nextUp')) : t('nothingUp');
+    $('#h-title').textContent = h ? h.t.title : t('allClear');
+    $('#h-when').textContent = h ? whenText(h) : t('addHint');
+    const evs = L.upcoming(store.tasks, now, 1).filter(i => i.t.kind === 'event' && (!h || i.key !== h.key)).slice(0, 10);
+    $('#evs').innerHTML = evs.map(i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><b class="num" data-due="${i.due}"></b><span>${esc(i.t.title)}</span></button>`).join('');
+  }
+  const ms = h ? Math.max(0, h.due - now) : 0, s = Math.floor(ms / 1000);
+  const p = n => I.num(String(n).padStart(2, '0'));
+  $('#cd-d').textContent = p(Math.floor(s / 86400)); $('#cd-h').textContent = p(Math.floor(s % 86400 / 3600));
+  $('#cd-m').textContent = p(Math.floor(s % 3600 / 60)); $('#cd-s').textContent = p(s % 60);
+  for (const b of $$('#evs b')) b.textContent = pill(+b.dataset.due - now);
+  const today = L.todayKey(now);
+  const todayN = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').length, lateN = L.lateList(store.tasks, now).length;
+  const html = [todayN ? t('leftToday', { n: todayN }) : '', lateN ? t('overdueN', { n: lateN }) : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  if ($('#h-sum').innerHTML !== html) $('#h-sum').innerHTML = html;
+}
+
+/* ---------- calendar ---------- */
+function weekStartOf(k) { const d = L.pk(k); return L.addDays(k, -((d.getDay() - S.weekStart + 7) % 7)); }
+function byDay(from, to) {
+  const m = {};
+  for (const i of L.instances(store.tasks, from, to)) (m[i.k] ??= []).push(i);
+  return m;
+}
+const hol = k => S.holidays ? H.get(k, S.lang) : '';
+function dots(list) {
+  const open = list.filter(i => !i.done).sort((a, b) => b.t.prio - a.t.prio).slice(0, 3);
+  const done = list.filter(i => i.done).slice(0, 3 - open.length);
+  return open.map(i => { const c = catOf(i.t.cat); return `<u class="p${i.t.prio}"${c && i.t.prio === 1 ? ` style="background:${esc(c.color)}"` : ''}></u>`; }).join('') + '<u class="d"></u>'.repeat(done.length);
+}
+function renderCal() {
+  const mode = S.calMode || 'month', today = L.todayKey();
+  $$('#calmode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
+  const box = $('#calbody');
+  if (mode === 'month') {
+    const y = ui.month.getFullYear(), m = ui.month.getMonth();
+    $('#mon').textContent = I.fMonth(ui.month);
+    const first = L.key(new Date(y, m, 1)), last = L.key(new Date(y, m + 1, 0));
+    const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7, map = byDay(first, last);
+    let h = '<div class="wk">' + I.fWeekdays(S.weekStart).map(d => `<span>${esc(d)}</span>`).join('') + '</div><div class="grid">' + '<span></span>'.repeat(lead);
+    for (let d = 1; d <= L.dim(y, m); d++) {
+      const k = L.key(new Date(y, m, d)), list = map[k] || [], hn = hol(k);
+      const tasks = list.filter(i => i.t.kind !== 'event'), deg = tasks.length ? Math.round(360 * tasks.filter(i => i.done).length / tasks.length) : 0;
+      const lab = I.fDate(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? `, ${list.length}` : '') + (hn ? ', ' + hn : '');
+      h += `<button class="day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b style="--p:${deg}deg">${I.num(d)}</b><i>${dots(list)}</i></button>`;
+    }
+    box.innerHTML = h + '</div>';
+  } else if (mode === 'week') {
+    const a = weekStartOf(ui.sel), b = L.addDays(a, 6), map = byDay(a, b);
+    $('#mon').textContent = I.fDate(a, { month: 'short', day: 'numeric' }) + ' – ' + I.fDate(b, { month: 'short', day: 'numeric', year: 'numeric' });
+    let h = '';
+    for (let i = 0; i < 7; i++) {
+      const k = L.addDays(a, i), list = (map[k] || []).sort((x, y) => x.due - y.due), hn = hol(k);
+      h += `<div class="wrow${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}" data-k="${k}" data-drop role="button" tabindex="0">
+        <div class="wd"><small>${esc(I.fDate(k, { weekday: 'short' }))}</small><b>${I.num(L.pk(k).getDate())}</b></div>
+        <div class="wl">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${list.map(i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc((i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title)}</span></span>`).join('')}</div></div>`;
+    }
+    box.innerHTML = h;
+  } else if (mode === 'agenda') {
+    const a = ui.sel, b = L.addDays(a, 30), map = byDay(a, b);
+    $('#mon').textContent = I.fDate(a, { month: 'short', day: 'numeric' }) + ' – ' + I.fDate(b, { month: 'short', day: 'numeric' });
+    let h = '';
+    for (let i = 0; i <= 30; i++) {
+      const k = L.addDays(a, i), list = (map[k] || []).sort((x, y) => x.due - y.due), hn = hol(k);
+      if (!list.length && !hn) continue;
+      h += `<h3>${esc(I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' }))}${hn ? `<small>${esc(hn)}</small>` : ''}</h3>` +
+        list.map(i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><em>${esc(I.fTime(i.t.time))}</em><span${i.done ? ' style="text-decoration:line-through;opacity:.6"' : ''}>${esc(i.t.title)}</span></button>`).join('');
+    }
+    box.innerHTML = `<div class="ag">${h || `<p class="note">${esc(t('eUp'))}</p>`}</div>`;
+  } else {
+    const y = ui.month.getFullYear(), map = byDay(`${y}-01-01`, `${y}-12-31`);
+    $('#mon').textContent = I.num(y);
+    let h = '<div class="yr">';
+    for (let m = 0; m < 12; m++) {
+      const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7;
+      let cells = '<s class="e"></s>'.repeat(lead);
+      for (let d = 1; d <= L.dim(y, m); d++) {
+        const k = L.key(new Date(y, m, d)), n = (map[k] || []).length;
+        cells += `<s class="${n ? 'h' + Math.min(n, 3) : ''}${k === today ? ' t' : ''}"></s>`;
+      }
+      h += `<button class="ym" data-mon="${m}"><h4>${esc(I.fmt(new Date(y, m, 1), { month: 'long' }))}</h4><div>${cells}</div></button>`;
+    }
+    box.innerHTML = h + '</div>';
+  }
+}
+function calNav(dir) {
+  const mode = S.calMode || 'month';
+  if (mode === 'month') ui.month.setMonth(ui.month.getMonth() + dir);
+  else if (mode === 'week') ui.sel = L.addDays(ui.sel, 7 * dir);
+  else if (mode === 'agenda') ui.sel = L.addDays(ui.sel, 30 * dir);
+  else ui.month.setFullYear(ui.month.getFullYear() + dir);
+  if (mode === 'week' || mode === 'agenda') { ui.month = firstOfMonth(ui.sel); renderList(); }
+  renderCal();
+}
+function goTo(k) { ui.sel = k; ui.month = firstOfMonth(k); }
+
+/* ---------- list ---------- */
+const EMPTY = { day: 'eDay', up: 'eUp', late: 'eLate', all: 'eAll', done: 'eDone', events: 'eEvents' };
+function listItems(now) {
+  const today = L.todayKey(now); let items;
+  switch (ui.view) {
+    case 'day': items = L.instances(store.tasks, ui.sel, ui.sel); break;
+    case 'up': items = L.upcoming(store.tasks, now, 3).filter(i => i.t.kind !== 'event'); break;
+    case 'late': items = L.lateList(store.tasks, now); break;
+    case 'events': items = live().filter(x => x.kind === 'event').map(x => mk(x, L.nextOcc(x, today) || x.date)); break;
+    case 'done': items = [];
+      for (const x of live()) {
+        if (x.kind === 'event') continue;
+        if (x.repeat) for (const k of Object.keys(x.doneOn || {})) items.push(mk(x, k)); else if (x.done) items.push(mk(x, x.date));
+      }
+      items.sort((a, b) => b.due - a.due); items = items.slice(0, 300); break;
+    default: items = live().map(x => mk(x, x.repeat ? (L.nextOcc(x, today) || x.date) : x.date));
+  }
+  const q = $('#q').value.trim().toLowerCase();
+  if (q) items = items.filter(i => (i.t.title + ' ' + (i.t.notes || '') + ' ' + i.t.subs.map(s => s.t).join(' ')).toLowerCase().includes(q));
+  if (ui.cat) items = items.filter(i => i.t.cat === ui.cat);
+  if (ui.view !== 'done') {
+    const s = S.sort;
+    items.sort((a, b) => (a.done - b.done) || (s === 'prio' ? b.t.prio - a.t.prio || a.due - b.due : s === 'name' ? a.t.title.localeCompare(b.t.title) : a.due - b.due));
+  }
+  return items;
+}
+function rowHtml(i, now) {
+  const x = i.t, ev = x.kind === 'event', late = L.isLate(i, now), c = catOf(x.cat);
+  const missed = !i.done && !ev && x.repeat && i.due < now && !late;
+  const meta = [ui.view === 'day' ? I.fTime(x.time) : I.fDate(i.k) + ' · ' + I.fTime(x.time)];
+  if (x.repeat) meta.push(I.repeatLabel(x.repeat));
+  if (x.subs.length) meta.push(t('doneOf', { a: x.subs.filter(s => s.d).length, b: x.subs.length }));
+  if (x.notes) meta.push(x.notes.split('\n')[0].slice(0, 60));
+  return `<li class="row${i.done ? ' done' : ''} p${x.prio}" data-id="${esc(x.id)}" data-k="${i.k}" data-key="${esc(i.key)}">
+    ${ui.select ? `<button class="pick" aria-pressed="${ui.picked.has(i.key)}" aria-label="${esc(t('select'))}"><i>${CHECK}</i></button>` : ''}
+    <button class="chk${ev ? ' ev' : ''}" aria-label="${esc(ev ? t('kindEvent') : i.done ? t('tUp') : t('complete'))}"><i>${ev ? FLAG : CHECK}</i></button>
+    <button class="body"><span class="tt">${x.prio === 2 ? '<b>!</b>' : ''}${esc(x.title)}</span><span class="meta">${c ? `<i style="--c:${esc(c.color)}">${esc(catName(c))}</i>` : ''}${meta.map(m => `<span>${esc(m)}</span>`).join('')}</span></button>
+    <span class="pill num${missed ? ' ms' : ''}" data-due="${i.due}" data-done="${i.done ? 1 : 0}" data-missed="${missed ? 1 : 0}"></span></li>`;
+}
+function renderList() {
+  const now = Date.now(), items = listItems(now);
+  $$('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === ui.view));
+  const lateN = L.lateList(store.tasks, now).length;
+  $('#tab-late').innerHTML = esc(t('tLate')) + (lateN ? `<em>${I.num(lateN)}</em>` : '');
+  $('#cats').innerHTML = store.cats.length ? `<button data-c="" aria-pressed="${!ui.cat}">${esc(t('allCats'))}</button>` +
+    store.cats.map(c => `<button data-c="${esc(c.id)}" aria-pressed="${ui.cat === c.id}"><i style="background:${esc(c.color)}"></i>${esc(catName(c))}</button>`).join('') : '';
+  $('#lh').textContent = ui.view === 'day' ? I.fDate(ui.sel, { weekday: 'long', month: 'long', day: 'numeric' }) :
+    t({ up: 'tUp', late: 'tLate', all: 'tAll', done: 'tDone', events: 'tEvents' }[ui.view]);
+  $('#hol').textContent = ui.view === 'day' ? hol(ui.sel) : '';
+  $('#sort').value = S.sort;
+  $('#selb').setAttribute('aria-pressed', ui.select);
+  $('#list').innerHTML = items.length ? items.map(i => rowHtml(i, now)).join('') :
+    `<li class="empty">${esc($('#q').value.trim() ? t('noMatch') : t(EMPTY[ui.view]))}</li>`;
+  renderBulk();
+  tick(true);
+}
+function renderAll() { renderCal(); renderList(); renderHero(Date.now()); }
+
+/* ---------- ticking ---------- */
+function tick(quiet) {
+  const now = Date.now();
+  for (const p of $$('#list .pill')) {
+    if (p.dataset.done === '1') { p.textContent = t('doneW'); continue; }
+    if (p.dataset.missed === '1') { p.textContent = t('missed'); continue; }
+    const ms = +p.dataset.due - now;
+    p.textContent = ms >= 0 ? pill(ms) : pill(ms) + ' ' + t('late');
+    p.classList.toggle('lt', ms < 0);
+  }
+  renderHero(now);
+  if (!quiet && ui.heroDue && ui.heroDue > ui.lastTick && ui.heroDue <= now) timesUp();
+  ui.lastTick = now;
+  focusTick(now);
+}
+function timesUp() {
+  const h = $('#hero'); h.classList.remove('boom'); void h.offsetWidth; h.classList.add('boom');
+  N.vibrate(700);
+  toast(t('timesUp') + ': ' + $('#h-title').textContent);
+  setTimeout(() => { ui.heroKey = null; renderAll(); }, 1200);
+}
+
+/* ---------- actions on tasks ---------- */
+function setDone(x, k, on, at) {
+  if (x.repeat) { if (on) x.doneOn[k] = at || Date.now(); else delete x.doneOn[k]; }
+  else { x.done = on; x.doneAt = on ? (at || Date.now()) : 0; }
+  if (on && x.snooze) delete x.snooze[k];
+  x.up = Date.now();
+}
+function snapshot() { return JSON.stringify(store.tasks); }
+function withUndo(msg, before) { toast(msg, () => { store.tasks = JSON.parse(before).map(L.normTask); persist(); renderAll(); }); }
+function toggle(i) {
+  if (i.t.kind === 'event') return openEdit(i.t, i.k);
+  const before = snapshot(), on = !i.done;
+  setDone(i.t, i.k, on);
+  persist(); renderAll();
+  if (on) { withUndo(t('markedDone'), before); N.vibrate(20); }
+}
+function trashTask(x) {
+  const before = snapshot();
+  x.deleted = Date.now(); x.up = Date.now(); x.pin = false;
+  persist(); renderAll();
+  withUndo(t('trashed'), before);
+}
+function moveTask(x, k) {
+  if (x.repeat || !L.validKey(k) || x.date === k) return false;
+  const before = snapshot();
+  x.date = k; x.snooze = {}; x.up = Date.now();
+  persist(); renderAll();
+  withUndo(t('movedTo', { d: I.fDate(k) }), before);
+  return true;
+}
+function newTask(o) {
+  return L.normTask(Object.assign({ rems: S.rems.slice(), created: Date.now(), up: Date.now() }, o));
+}
+function addTasks(list) {
+  for (const o of list) store.tasks.push(newTask(o));
+  persist(); renderAll();
+}
+
+/* ---------- quick add ---------- */
+function quickParse() { return L.parseQuick($('#qa-in').value, Date.now(), store.cats); }
+function quickPreview() {
+  const v = $('#qa-in').value.trim();
+  if (!v) { $('#qa-prev').innerHTML = ''; return; }
+  const r = quickParse(), bits = [];
+  if (r.date) bits.push(I.fDate(r.date));
+  if (r.time) bits.push(I.fTime(r.time));
+  if (r.repeat) bits.push(I.repeatLabel(r.repeat));
+  if (r.cat) bits.push('#' + catName(catOf(r.cat)));
+  if (r.catName) bits.push('#' + r.catName);
+  if (r.prio === 2) bits.push(t('pHigh')); else if (r.prio === 0) bits.push(t('pLow'));
+  $('#qa-prev').innerHTML = bits.map(b => `<span>${esc(b)}</span>`).join('');
+}
+function quickAdd(e) {
+  e.preventDefault();
+  if (!$('#qa-in').value.trim()) return openEdit(null, ui.sel);
+  const r = quickParse();
+  let cat = r.cat || '';
+  if (r.catName) {
+    const c = { id: L.uid(), name: r.catName, color: ['#2f6fde', '#d68a00', '#8b4fd6', '#d63a8a', '#1f8a8a'][store.cats.length % 5], up: Date.now() };
+    store.cats.push(c); cat = c.id;
+  }
+  const date = r.date || (ui.view === 'day' ? ui.sel : L.todayKey());
+  store.tasks.push(newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? 1, cat }));
+  $('#qa-in').value = ''; quickPreview();
+  if (ui.view === 'day') goTo(date);
+  persist(); renderAll();
+  toast(t('added'));
+}
+
+/* ---------- sheets ---------- */
+function openPanel(id) {
+  $$('#sheet .panel').forEach(p => { p.hidden = p.id !== id; });
+  $('#sheet').hidden = false; ui.panel = id;
+  $('#' + id).scrollTop = 0;
+}
+function closeSheet() {
+  if (ui.panel === 'p-ai' && window.AI.isBusy()) window.AI.stop();
+  $('#sheet').hidden = true; ui.panel = null; ui.editing = null;
+}
+
+/* edit */
+function remChips(sel) {
+  $('#e-rems').innerHTML = REM_CHOICES.map(m => `<button type="button" data-m="${m}" aria-pressed="${sel.includes(m)}">${esc(I.remLabel(m))}</button>`).join('');
+}
+function dayChips(days) {
+  const names = [];
+  for (let i = 0; i < 7; i++) names.push((S.weekStart + i) % 7);
+  $('#e-days').innerHTML = names.map(d => `<button type="button" data-d="${d}" aria-pressed="${days.includes(d)}">${esc(I.fmt(new Date(2026, 1, 1 + d), { weekday: 'short' }))}</button>`).join('');
+}
+function subsHtml() {
+  $('#e-subs').innerHTML = ui.draft.subs.map((s, i) => `<div class="sub"><input type="checkbox" data-i="${i}" ${s.d ? 'checked' : ''} aria-label="${esc(t('complete'))}"><input type="text" data-si="${i}" maxlength="140"><button type="button" data-x="${i}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('');
+  $$('#e-subs input[type=text]').forEach(inp => { inp.value = ui.draft.subs[+inp.dataset.si].t; });
+}
+function repUi() {
+  const v = $('#e-rep').value, unit = $('#e-unit').value;
+  $('#e-custom').hidden = v !== 'custom';
+  $('#e-dayswrap').hidden = !(v === 'week' || (v === 'custom' && unit === 'week'));
+  $('#e-untilw').hidden = !v;
+}
+function kindUi() {
+  const ev = ui.draft.kind === 'event';
+  $$('#e-kind button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === ui.draft.kind));
+  $('#e-h').textContent = t(ui.editing ? (ev ? 'editEvent' : 'editTask') : (ev ? 'newEvent' : 'newTask'));
+}
+function openEdit(x, k, kind) {
+  ui.editing = x ? x.id : null; ui.occ = k || (x && x.date) || ui.sel;
+  const base = x || newTask({ date: k || ui.sel, kind: kind || (ui.view === 'events' ? 'event' : 'task'), rems: kind === 'event' || ui.view === 'events' ? [1440] : S.rems.slice() });
+  ui.draft = { kind: base.kind, subs: base.subs.map(s => ({ t: s.t, d: !!s.d })), rems: base.rems.slice(), days: (base.repeat && base.repeat.days) || [L.pk(base.date).getDay()] };
+  $('#e-title').value = base.title; $('#e-date').value = base.date; $('#e-time').value = base.time;
+  const r = base.repeat;
+  $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
+  $('#e-n').value = r && r.n > 1 ? r.n : 2; $('#e-unit').value = r ? (r.f === 'wkd' ? 'day' : r.f) : 'day';
+  $('#e-until').value = (r && r.until) || '';
+  $('#e-nag').innerHTML = [0, 5, 10, 15, 30].map(n => `<option value="${n}">${esc(n ? t('nagEvery', { n }) : t('off'))}</option>`).join('');
+  $('#e-nag').value = String(base.nag || 0);
+  $('#e-prio').value = String(base.prio); $('#e-alarm').checked = !!base.alarm; $('#e-pin').checked = !!base.pin;
+  $('#e-cat').innerHTML = `<option value="">${esc(t('noCat'))}</option>` + store.cats.map(c => `<option value="${esc(c.id)}">${esc(catName(c))}</option>`).join('');
+  $('#e-cat').value = base.cat || '';
+  $('#e-notes').value = base.notes || ''; $('#e-sub').value = '';
+  remChips(ui.draft.rems); dayChips(ui.draft.days); subsHtml(); repUi(); kindUi();
+  $('#e-del').hidden = $('#e-more').hidden = !x;
+  openPanel('p-edit');
+  if (!x) setTimeout(() => $('#e-title').focus(), 60);
+}
+function readRepeat() {
+  const v = $('#e-rep').value; if (!v) return null;
+  const r = v === 'custom' ? { f: $('#e-unit').value, n: Math.max(1, Math.min(99, parseInt($('#e-n').value, 10) || 1)) } : { f: v, n: 1 };
+  if (r.f === 'week') r.days = ui.draft.days.slice().sort();
+  if ($('#e-until').value) r.until = $('#e-until').value;
+  return r;
+}
+function saveEdit(e) {
+  e.preventDefault();
+  const title = $('#e-title').value.trim(), date = $('#e-date').value;
+  if (!title) { toast(t('noTitle')); $('#e-title').focus(); return; }
+  if (!L.validKey(date)) { $('#e-date').focus(); return; }
+  const before = snapshot();
+  const v = { title, date, time: $('#e-time').value, kind: ui.draft.kind, repeat: readRepeat(), rems: ui.draft.rems.slice().sort((a, b) => a - b),
+    nag: +$('#e-nag').value, alarm: $('#e-alarm').checked, prio: +$('#e-prio').value, cat: $('#e-cat').value,
+    subs: ui.draft.subs.filter(s => s.t.trim()), notes: $('#e-notes').value.trim(), pin: $('#e-pin').checked, up: Date.now() };
+  if (v.pin) store.tasks.forEach(x => { if (x.pin) { x.pin = false; x.up = Date.now(); } });
+  const ex = ui.editing && byId(ui.editing);
+  if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; Object.assign(ex, v); }
+  else store.tasks.push(newTask(v));
+  if (ui.view === 'day') goTo(date);
+  closeSheet(); persist(); renderAll();
+  if (ex) withUndo(t('saved'), before); else toast(t('added'));
+}
+
+/* snooze, duplicate, share */
+function snooze(how) {
+  const x = byId(ui.editing); if (!x) return;
+  const k = ui.occ || x.date;
+  let at;
+  if (how === 'tm') { const d = L.hm(L.pk(L.addDays(L.todayKey(), 1)), S.allDayTime || '09:00'); at = d.getTime(); }
+  else at = Date.now() + (+how) * 60000;
+  x.snooze[k] = at; x.up = Date.now();
+  closeSheet(); persist(); renderAll();
+  const d = new Date(at);
+  toast(t('snoozed', { t: (L.todayKey(at) === L.todayKey() ? '' : I.fDate(L.todayKey(at)) + ' ') + I.fClock(d) }));
+}
+function duplicate() {
+  const x = byId(ui.editing); if (!x) return;
+  const c = L.normTask(JSON.parse(JSON.stringify(x)));
+  Object.assign(c, { id: L.uid(), title: x.title, done: false, doneAt: 0, doneOn: {}, snooze: {}, pin: false, created: Date.now(), up: Date.now() });
+  c.subs.forEach(s => { s.d = false; });
+  store.tasks.push(c); persist(); closeSheet(); renderAll(); toast(t('copied'));
+  openEdit(c, c.date);
+}
+function shareTask() {
+  const x = byId(ui.editing); if (!x) return;
+  const lines = [x.title, I.fDate(ui.occ || x.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' + I.fTime(x.time)];
+  if (x.repeat) lines.push(I.repeatLabel(x.repeat));
+  if (x.subs.length) lines.push(...x.subs.map(s => (s.d ? '[x] ' : '[ ] ') + s.t));
+  if (x.notes) lines.push('', x.notes);
+  N.share(lines.join('\n'));
+}
+
+/* bulk */
+function renderBulk() {
+  $('#bulk').hidden = !ui.select; $('#add').hidden = ui.select;
+  $('#bulk-n').textContent = t('nSelected', { n: ui.picked.size });
+}
+function pickedItems() {
+  return [...ui.picked].map(key => { const [id, k] = key.split('@'); const x = byId(id); return x ? mk(x, k) : null; }).filter(Boolean);
+}
+function endSelect() { ui.select = false; ui.picked.clear(); renderList(); }
+
+/* ---------- toast ---------- */
+let toastT = 0;
+function toast(msg, undo) {
+  $('#tmsg').textContent = msg; ui.undo = undo || null; $('#undo').hidden = !undo; $('#toast').hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { $('#toast').hidden = true; ui.undo = null; }, undo ? 6000 : 3500);
+}
+
+/* ---------- gestures: swipe rows, long-press to drag, long-press days ---------- */
+const G = { el: null, x: 0, y: 0, mode: null, timer: 0, item: null, drop: null, kind: null };
+function gStart(e) {
+  if (e.button > 0 || ui.select) return;
+  const row = e.target.closest('#list .row, #calbody .chip, #calbody .day');
+  if (!row) return;
+  G.el = row; G.x = e.clientX; G.y = e.clientY; G.mode = null; G.kind = row.classList.contains('day') ? 'day' : 'task';
+  clearTimeout(G.timer);
+  G.timer = setTimeout(() => {
+    if (G.mode) return;
+    if (G.kind === 'day') { G.mode = 'press'; N.vibrate(25); ui.suppress = Date.now(); openEdit(null, row.dataset.k); return; }
+    const x = byId(row.dataset.id); if (!x) return;
+    if (x.repeat) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
+    G.mode = 'drag'; G.item = x; N.vibrate(30);
+    const g = $('#ghost'); g.textContent = x.title + '  ·  ' + t('dragHint'); g.hidden = false;
+    g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
+  }, 450);
+}
+function gMove(e) {
+  if (!G.el) return;
+  const dx = e.clientX - G.x, dy = e.clientY - G.y;
+  if (G.mode === 'drag') {
+    const g = $('#ghost'); g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
+    const over = document.elementFromPoint(e.clientX, e.clientY), d = over && over.closest('[data-drop]');
+    if (G.drop !== d) { G.drop && G.drop.classList.remove('drop'); G.drop = d; d && d.classList.add('drop'); }
+    return;
+  }
+  if (!G.mode && G.kind === 'task' && G.el.classList.contains('row') && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) G.mode = 'swipe';
+  else if (!G.mode && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) { clearTimeout(G.timer); G.mode = 'scroll'; }
+  if (G.mode === 'swipe') {
+    G.el.style.transform = `translateX(${dx}px)`;
+    G.el.classList.toggle('swr', dx > 90); G.el.classList.toggle('swl', dx < -90);
+  }
+}
+function gEnd(e) {
+  clearTimeout(G.timer);
+  const el = G.el; if (!el) return;
+  const dx = (e.clientX || G.x) - G.x;
+  if (G.mode === 'swipe') {
+    el.style.transform = ''; el.classList.remove('swr', 'swl'); ui.suppress = Date.now();
+    const x = byId(el.dataset.id);
+    if (x && dx > 90) toggle(mk(x, el.dataset.k));
+    else if (x && dx < -90) trashTask(x);
+  } else if (G.mode === 'drag') {
+    $('#ghost').hidden = true; ui.suppress = Date.now();
+    if (G.drop) { G.drop.classList.remove('drop'); moveTask(G.item, G.drop.dataset.k); }
+  }
+  G.el = null; G.mode = null; G.drop = null; G.item = null;
+}
+document.addEventListener('pointerdown', gStart);
+document.addEventListener('pointermove', gMove);
+document.addEventListener('pointerup', gEnd);
+document.addEventListener('pointercancel', () => { clearTimeout(G.timer); if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); } $('#ghost').hidden = true; G.el = null; G.mode = null; });
+document.addEventListener('touchmove', e => { if (G.mode === 'drag' || G.mode === 'swipe') e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if (e.target.closest('#list, #calbody')) e.preventDefault(); });
+const suppressed = () => Date.now() - ui.suppress < 400;
+
+/* swipe the calendar to change month/week */
+let cx = null, cy = null;
+$('#calbody').addEventListener('touchstart', e => { cx = e.touches[0].clientX; cy = e.touches[0].clientY; }, { passive: true });
+$('#calbody').addEventListener('touchend', e => {
+  if (cx == null || G.mode === 'drag') return;
+  const dx = e.changedTouches[0].clientX - cx, dy = e.changedTouches[0].clientY - cy; cx = null;
+  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { ui.suppress = Date.now(); calNav(dx < 0 ? 1 : -1); }
+}, { passive: true });
+
+/* ---------- focus timer ---------- */
+function focusState() { return store.run || null; }
+function openFocus(x) {
+  if (!store.run || store.run.task !== (x ? x.id : '')) {
+    store.run = { task: x ? x.id : '', title: x ? x.title : '', phase: 'work', left: S.focusWork * 60000, endAt: 0, start: 0 };
+  }
+  renderFocus(); openPanel('p-focus');
+}
+function renderFocus() {
+  const r = store.run; if (!r) return;
+  const now = Date.now(), left = r.endAt ? Math.max(0, r.endAt - now) : r.left, total = (r.phase === 'work' ? S.focusWork : S.focusBreak) * 60000;
+  const s = Math.ceil(left / 1000);
+  $('#f-time').textContent = I.num(String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'));
+  $('#f-phase').textContent = r.phase === 'work' ? t('focusing') : t('breakW');
+  $('#f-ring').style.setProperty('--p', Math.round(360 * (1 - left / total)) + 'deg');
+  $('#f-task').textContent = r.title ? t('focusOn', { t: r.title }) : t('focusFree');
+  $('#f-go').textContent = r.endAt ? t('pause') : (r.left < total ? t('resume') : t('start'));
+}
+function focusGo() {
+  const r = store.run; if (!r) return;
+  if (r.endAt) { r.left = Math.max(0, r.endAt - Date.now()); r.endAt = 0; N.focusCancel(); }
+  else {
+    r.endAt = Date.now() + r.left; if (!r.start) r.start = Date.now();
+    N.focusAlarm(r.endAt, t(r.phase === 'work' ? 'focusDone' : 'breakDone'), r.title || t('focusFree'));
+  }
+  N.save(JSON.stringify(store)); renderFocus();
+}
+function focusStop() { N.focusCancel(); store.run = null; N.save(JSON.stringify(store)); closeSheet(); }
+function focusTick(now) {
+  const r = store.run; if (!r || !r.endAt) { if (ui.panel === 'p-focus') renderFocus(); return; }
+  if (r.endAt <= now) {
+    if (r.phase === 'work') {
+      const min = S.focusWork;
+      store.focus.push({ id: L.uid(), task: r.task, start: r.start || now - min * 60000, min, up: now });
+      const x = byId(r.task); if (x) { x.focusMin = (x.focusMin || 0) + min; x.up = now; }
+      Object.assign(r, { phase: 'break', left: S.focusBreak * 60000, endAt: 0, start: 0 });
+      toast(t('focusDone'));
+    } else { Object.assign(r, { phase: 'work', left: S.focusWork * 60000, endAt: 0, start: 0 }); toast(t('breakDone')); }
+    N.vibrate(500); persist();
+  }
+  if (ui.panel === 'p-focus') renderFocus();
+}
+
+/* ---------- stats ---------- */
+function openStats() {
+  const s = L.stats(store), max = Math.max(1, ...s.weeks.map(w => w.n));
+  const cats = Object.entries(s.byCat).sort((a, b) => b[1] - a[1]), cmax = Math.max(1, ...cats.map(c => c[1]));
+  $('#p-stats').innerHTML = `<div class="ph"><h2>${esc(t('stats'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
+    <div class="big"><div><b class="num">${I.num(s.thisWeek)}</b><span>${esc(t('doneWeek'))}</span></div><div><b class="num">${I.num(s.streak)}</b><span>${esc(t('streak'))}</span></div>
+    <div><b class="num">${I.num(s.onTime)}%</b><span>${esc(t('onTime'))}</span></div><div><b class="num">${I.num(s.focusWeek)}</b><span>${esc(t('focusWeek'))} (${esc(t('minutesW'))})</span></div></div>
+    <div class="sec"><h3>${esc(t('weeksTitle'))}</h3><div class="bars">${s.weeks.map(w => `<div class="bar"><span>${esc(I.fDate(w.start, { month: 'short', day: 'numeric' }))}</span><div><i style="width:${100 * w.n / max}%"></i></div><b class="num">${I.num(w.n)}</b></div>`).join('')}</div></div>
+    ${cats.length ? `<div class="sec"><h3>${esc(t('byCat'))}</h3><div class="bars">${cats.map(([id, n]) => { const c = catOf(id); return `<div class="bar"><span>${esc(c ? catName(c) : t('noCat'))}</span><div><i style="width:${100 * n / cmax}%;${c ? 'background:' + esc(c.color) : ''}"></i></div><b class="num">${I.num(n)}</b></div>`; }).join('')}</div></div>` : ''}
+    <p class="note">${esc(t('totalDone', { n: s.total }))}</p>`;
+  openPanel('p-stats');
+}
+
+/* ---------- trash ---------- */
+function openTrash() {
+  const list = store.tasks.filter(x => x.deleted).sort((a, b) => b.deleted - a.deleted);
+  $('#p-trash').innerHTML = `<div class="ph"><h2>${esc(t('trash'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
+    <p class="note">${esc(t('trashNote'))}</p>
+    ${list.length ? list.map(x => `<div class="trow"><span>${esc(x.title)}<br><small class="note">${esc(I.fDate(x.date))}</small></span><button class="btn sm" data-rest="${esc(x.id)}">${esc(t('restoreW'))}</button><button class="btn sm danger" data-kill="${esc(x.id)}">${esc(t('delForever'))}</button></div>`).join('') +
+      `<button class="btn danger" data-kill="*">${esc(t('emptyTrash'))}</button>` : `<p>${esc(t('trashEmpty'))}</p>`}`;
+  openPanel('p-trash');
+}
+$('#p-trash').addEventListener('click', e => {
+  const r = e.target.closest('[data-rest]'), k = e.target.closest('[data-kill]');
+  if (r) { const x = byId(r.dataset.rest); if (x) { x.deleted = 0; x.up = Date.now(); } }
+  else if (k) { store.tasks = k.dataset.kill === '*' ? store.tasks.filter(x => !x.deleted) : store.tasks.filter(x => x.id !== k.dataset.kill); }
+  else return;
+  persist(); renderAll(); openTrash();
+});
+
+/* ---------- settings ---------- */
+function ck(label, ok, which) { return `<button class="ck" data-open="${which}"><span>${esc(label)}</span><b class="${ok ? '' : 'bad'}">${esc(ok ? t('ckOk') : t('ckFix'))}</b></button>`; }
+function sw(key, label) { return `<label class="sw"><span>${esc(label)}</span><input type="checkbox" data-set="${key}" ${S[key] ? 'checked' : ''}></label>`; }
+function sel(key, label, opts) { return `<label><span>${esc(label)}</span><select data-set="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(S[key]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`; }
+function renderSettings() {
+  const st = N.status(), ai = N.isApp && N.ai.has() ? N.ai.status() : null;
+  const mins = n => t('uMin', { n });
+  const h = [];
+  h.push(`<div class="ph"><h2>${esc(t('settings'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sGeneral'))}</h3>
+    ${sel('lang', t('language'), [['en', 'English'], ['km', 'ខ្មែរ']])}
+    ${sw('khNum', t('khNum'))}
+    ${sel('weekStart', t('weekStart'), [[0, t('sunday')], [1, t('monday')]])}
+    ${sw('holidays', t('holidays'))}<p class="note">${esc(t('holNote'))}</p>
+    ${sel('theme', t('theme'), [['system', t('tSystem')], ['light', t('tLight')], ['dark', t('tDark')]])}
+    <div class="fl"><span>${esc(t('accent'))}</span><div class="sws">${Object.keys(ACCENTS).map(a => `<button data-accent="${a}" aria-pressed="${S.accent === a}" aria-label="${a}" style="background:${ACCENTS[a][0]}"></button>`).join('')}</div></div>
+    ${sel('size', t('textSize'), [[90, 'A−'], [100, 'A'], [115, 'A+'], [130, 'A++']])}</div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sReminders'))}</h3>
+    ${N.isApp ? ck(t('ckNotif'), st.notif !== false, 'notif') + ck(t('ckExact'), st.exact !== false, 'exact') + ck(t('ckBatt'), st.battery !== false, 'battery') + ck(t('ckFull'), st.fullscreen !== false, 'fullscreen') +
+      `<p class="note">${esc(/vivo|iqoo/i.test(st.maker || '') ? t('vivoNote') : t('battNote'))}</p><div class="acts"><button class="btn sm" data-open="appinfo">${esc(t('appInfo'))}</button></div>` : ''}
+    <div class="fl"><span>${esc(t('defRems'))}</span><div class="chips" id="s-rems">${REM_CHOICES.map(m => `<button data-rem="${m}" aria-pressed="${S.rems.includes(m)}">${esc(I.remLabel(m))}</button>`).join('')}</div></div>
+    <label><span>${esc(t('allDayTime'))}</span><input type="time" data-set="allDayTime" value="${esc(S.allDayTime)}"></label>
+    ${sel('snoozeMin', t('snoozeLen'), [5, 10, 15, 30].map(n => [n, mins(n)]))}
+    <label><span>${esc(t('summaryT'))}</span><input type="time" data-set="summary" value="${esc(S.summary)}"></label>
+    <p class="hint">${esc(t('off'))}: ${esc(t('timeHint').replace(/\.$/, ''))}</p>
+    ${N.isApp ? sw('ongoing', t('ongoing')) + sw('badge', t('badge')) + `<p class="note">${esc(t('badgeNote'))}</p>
+    <div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button><button class="btn sm" data-open="sound">${esc(t('soundRem'))}</button><button class="btn sm" data-open="alarmsound">${esc(t('soundAlarm'))}</button></div>` : ''}</div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sCats'))}</h3>${store.cats.map(c => `<div class="catrow"><input type="color" value="${esc(c.color)}" data-cc="${esc(c.id)}" aria-label="${esc(t('accent'))}"><input data-cn="${esc(c.id)}" value="${esc(catName(c))}" maxlength="30" aria-label="${esc(t('catName'))}"><button data-cdel="${esc(c.id)}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('')}
+    <button class="btn sm" data-act="addcat">${esc(t('addCat'))}</button></div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sAI'))}</h3>
+    ${sel('aiEngine', t('aiEngine'), [['auto', t('eAuto')], ['phone', t('ePhone')], ['pc', t('ePC')]])}
+    ${N.isApp ? (ai ? `<div class="fl"><span>${esc(t('phoneModel'))}</span><span style="color:var(--ink);font-weight:400">${esc(ai.installed ? (ai.name || 'gemma3 1B') + ' · ' + t('installedSz', { s: (ai.size / 1048576).toFixed(0) + ' MB' }) : t('notInstalled'))}</span></div>
+      <label><span>${esc(t('dlModel'))}</span><select id="s-phm"><option value="">${esc(t('connectFirst'))}</option></select></label>
+      <p class="note">${esc(t('recFor', { m: recModel(st) }))}</p>
+      <div class="prog" id="s-prog" hidden><i></i></div><p class="note" id="s-progt"></p>
+      <div class="acts"><button class="btn sm" data-act="aidl">${esc(t('getFromPC'))}</button><button class="btn sm" data-act="aiimp">${esc(t('importModel'))}</button>${ai.installed ? `<button class="btn sm danger" data-act="airm">${esc(t('removeModel'))}</button>` : ''}</div>` : `<p class="note">${esc(t('noEngine'))}</p>`) : ''}
+    ${N.isWeb ? '' : `<label><span>${esc(t('pcAddr'))}</span><input data-set="pcUrl" value="${esc(S.pcUrl)}" placeholder="192.168.1.20:8787" inputmode="url" autocapitalize="off"></label>
+    <label><span>${esc(t('pcKey'))}</span><input data-set="pcKey" value="${esc(S.pcKey)}" autocapitalize="off" autocomplete="off"></label>`}
+    <label><span>${esc(t('pcModel'))}</span><select data-set="pcModel" id="s-pcm"><option>${esc(S.pcModel)}</option></select></label>
+    <div class="acts"><button class="btn sm" data-act="ping">${esc(t('testConn'))}</button></div><p class="note" id="s-ping"></p>
+    ${N.isWeb ? '' : `<p class="note">${esc(t('pcHelp'))}</p>`}</div>`);
+  if (!N.isWeb) h.push(`<div class="sec"><h3>${esc(t('sSync'))}</h3>${sw('autoSync', t('autoSync'))}
+    <p class="note">${esc(t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync)) + ' ' + I.fClock(new Date(S.lastSync)) : t('never') }))}</p>
+    <div class="acts"><button class="btn sm" data-act="sync">${esc(t('syncNow'))}</button></div></div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sData'))}</h3><div class="acts">
+    <button class="btn sm" data-act="backup">${esc(t('backup'))}</button><button class="btn sm" data-act="restore">${esc(t('restore'))}</button>
+    <button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button>
+    <button class="btn sm" data-act="trash">${esc(t('trash'))} (${I.num(store.tasks.filter(x => x.deleted).length)})</button></div><p class="note">${esc(t('backupNote'))}</p></div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sSecurity'))}</h3>
+    <label class="sw"><span>${esc(t('lockOn'))}</span><input type="checkbox" id="s-lock" ${S.lock && S.pinHash ? 'checked' : ''}></label>
+    ${S.lock && S.pinHash ? `${N.bioAvailable() ? sw('bio', t('useBio')) : ''}<div class="acts"><button class="btn sm" data-act="pin">${esc(t('changePin'))}</button></div>` : ''}</div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sFocus'))}</h3><div class="row2">
+    ${sel('focusWork', t('focusWork'), [15, 20, 25, 30, 45, 50, 60].map(n => [n, mins(n)]))}${sel('focusBreak', t('focusBreak'), [3, 5, 10, 15].map(n => [n, mins(n)]))}</div>
+    <div class="acts"><button class="btn sm" data-act="focus">${esc(t('start'))}</button></div></div>`);
+  h.push(`<div class="sec"><h3>${esc(t('sAbout'))}</h3><p class="note">${esc(t('app'))} · ${esc(t('version', { v: VERSION }))}</p>
+    ${sw('updateCheck', t('autoUpd'))}<p class="note" id="s-upd"></p>
+    <div class="acts"><button class="btn sm" data-act="upd">${esc(t('checkUpd'))}</button><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div></div>`);
+  $('#p-set').innerHTML = h.join('');
+  loadPcModels();
+}
+function recModel(st) { const gb = st.ram || 0; return gb >= 7 ? 'qwen3.5:4b' : gb >= 5 ? 'qwen3.5:2b' : 'gemma3:1b'; }
+async function loadPcModels() {
+  const p = await window.AI.ping(); const s = $('#s-pcm'); if (!s) return;
+  const models = (p.ok && p.info && p.info.models) || [];
+  const list = [...new Set([S.pcModel, ...models])];
+  s.innerHTML = list.map(m => `<option ${m === S.pcModel ? 'selected' : ''}>${esc(m)}</option>`).join('');
+  const ph = $('#s-phm'), pm = (p.ok && p.info && p.info.phoneModels) || [];
+  if (ph && pm.length) {
+    const rec = recModel(N.status());
+    ph.innerHTML = pm.map(m => `<option value="${esc(m.name)}" ${m.name === rec ? 'selected' : ''}>${esc(m.name)} · ${(m.size / 1073741824).toFixed(1)} GB${m.khmer ? ' · ខ្មែរ' : ''}</option>`).join('');
+  }
+  const out = $('#s-ping'); if (out && p.ok) out.textContent = t('connOk', { n: p.info.name || 'PC' });
+}
+function openSettings() { renderSettings(); openPanel('p-set'); }
+const SET_NUM = new Set(['weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
+$('#p-set').addEventListener('change', e => {
+  const el = e.target, k = el.dataset.set;
+  if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
+  if (el.dataset.cc) { const c = catOf(el.dataset.cc); if (c) { c.color = el.value; c.up = Date.now(); persist(); renderList(); } return; }
+  if (el.dataset.cn) { const c = catOf(el.dataset.cn); if (c && el.value.trim()) { if (S.lang === 'km') c.km = el.value.trim(); else c.name = el.value.trim(); c.up = Date.now(); persist(); renderList(); } return; }
+  if (!k) return;
+  S[k] = el.type === 'checkbox' ? el.checked : SET_NUM.has(k) ? +el.value : el.value.trim();
+  if (k === 'pcUrl' || k === 'pcKey') window.AI.ping(true);
+  persist();
+  if (['lang', 'khNum', 'theme', 'size', 'weekStart', 'holidays'].includes(k)) { applyTheme(); applyText(); ui.heroKey = null; renderAll(); renderSettings(); }
+});
+$('#p-set').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.accent) { S.accent = b.dataset.accent; persist(); applyTheme(); renderSettings(); return; }
+  if (b.dataset.rem) { const m = +b.dataset.rem; S.rems = S.rems.includes(m) ? S.rems.filter(x => x !== m) : [...S.rems, m].sort((a, c) => a - c); persist(); b.setAttribute('aria-pressed', S.rems.includes(m)); return; }
+  if (b.dataset.open) { N.openSettings(b.dataset.open); return; }
+  if (b.dataset.cdel) { store.cats = store.cats.filter(c => c.id !== b.dataset.cdel); if (ui.cat === b.dataset.cdel) ui.cat = ''; persist(); renderSettings(); renderList(); return; }
+  const act = b.dataset.act; if (!act) return;
+  try { await settingsAction(act); } catch (err) { if (err.message !== 'cancelled') toast(err.message); }
+});
+async function settingsAction(act) {
+  switch (act) {
+    case 'test': N.testReminder(t('app'), t('testRem')); toast(t('testSent')); break;
+    case 'addcat': store.cats.push({ id: L.uid(), name: t('fCat') + ' ' + (store.cats.length + 1), color: '#1f8a8a', up: Date.now() }); persist(); renderSettings(); renderList(); break;
+    case 'ping': { const p = await window.AI.ping(true); $('#s-ping').textContent = p.ok ? t('connOk', { n: p.info.name || 'PC' }) : t('connFail', { e: p.err || '?' }); loadPcModels(); break; }
+    case 'aidl': {
+      const base = window.AI.pcBase(), name = $('#s-phm') && $('#s-phm').value;
+      if (!base || !name) { $('#s-ping').textContent = t('connectFirst'); break; }
+      const pr = $('#s-prog'); pr.hidden = false;
+      await N.ai.download(base + '/api/model?name=' + encodeURIComponent(name), S.pcKey, name, p => { pr.firstElementChild.style.width = p + '%'; $('#s-progt').textContent = t('downloading', { p }); });
+      renderSettings(); break;
+    }
+    case 'aiimp': {
+      const pr = $('#s-prog'); pr.hidden = false;
+      await N.ai.importFile(p => { pr.firstElementChild.style.width = p + '%'; $('#s-progt').textContent = t('copying', { p }); });
+      renderSettings(); break;
+    }
+    case 'airm': N.ai.remove(); renderSettings(); break;
+    case 'sync': await syncPC(false); renderSettings(); break;
+    case 'backup': await N.saveFile(`todo-calendar-backup-${L.todayKey()}.json`, 'application/json', JSON.stringify({ app: 'todo-calendar', v: 2, tasks: store.tasks, cats: store.cats, focus: store.focus }, null, 1)); toast(t('backedUp')); break;
+    case 'restore': {
+      const f = await N.openFile(['application/json', 'text/plain', '*/*']);
+      let j; try { j = JSON.parse(f.text); } catch (e) { throw new Error(t('badFile')); }
+      if (!j || !Array.isArray(j.tasks)) throw new Error(t('badFile'));
+      const n = j.tasks.length; Object.assign(store, L.merge(store, j)); persist(); renderAll(); toast(t('restored', { n })); break;
+    }
+    case 'csv': await N.saveFile(`todo-calendar-${L.todayKey()}.csv`, 'text/csv', L.csv(store, { repeat: I.repeatLabel })); toast(t('backedUp')); break;
+    case 'ics': {
+      const f = await N.openFile(['text/calendar', 'text/plain', '*/*']);
+      const evs = L.parseICS(f.text);
+      if (!evs.length) throw new Error(t('badFile'));
+      const have = new Set(store.tasks.map(x => x.title + '|' + x.date + '|' + x.time));
+      let n = 0;
+      for (const ev of evs) { if (have.has(ev.title + '|' + ev.date + '|' + (ev.time || ''))) continue; store.tasks.push(newTask(Object.assign({ notes: '' }, ev))); n++; }
+      persist(); renderAll(); toast(t('imported', { n })); break;
+    }
+    case 'trash': openTrash(); break;
+    case 'pin': setPin(); break;
+    case 'focus': openFocus(null); break;
+    case 'upd': await checkUpdate(true); break;
+    case 'gh': N.openUrl('https://github.com/' + REPO); break;
+    case 'guide': closeSheet(); showOnboarding(); break;
+  }
+}
+
+/* ---------- PC sync ---------- */
+async function syncPC(quiet) {
+  if (N.isWeb || !S.pcUrl || !S.pcKey) { if (!quiet) toast(t('syncFail', { e: t('pcAddr') })); return; }
+  try {
+    const r = await window.AI.pcFetch('/api/sync', { method: 'POST', body: JSON.stringify({ tasks: store.tasks, cats: store.cats, focus: store.focus }) }, 8000);
+    const j = await r.json();
+    Object.assign(store, L.merge(store, j));
+    S.lastSync = Date.now(); persist(); renderAll();
+    if (!quiet) toast(t('synced'));
+  } catch (e) { if (!quiet) toast(t('syncFail', { e: e.message })); }
+}
+
+/* ---------- updates ---------- */
+const newer = (a, b) => { const p = s => String(s).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0); const x = p(a), y = p(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function checkUpdate(manual) {
+  const out = $('#s-upd');
+  try {
+    const r = await N.checkUpdate(REPO);
+    S.lastUpdateCheck = Date.now(); N.save(JSON.stringify(store));
+    if (newer(r.tag, VERSION)) {
+      $('#upd-t').textContent = t('updAvail', { v: String(r.tag).replace(/^v/, '') }); $('#upd').hidden = false; $('#upd-go').onclick = () => N.openUrl(r.url || r.page);
+      if (out) out.textContent = t('updAvail', { v: String(r.tag).replace(/^v/, '') });
+    } else if (out) out.textContent = t('upToDate');
+  } catch (e) { if (manual && out) out.textContent = t('updFail'); }
+}
+
+/* ---------- app lock ---------- */
+function sha256(str) {
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  const b = [...new TextEncoder().encode(str)], l = b.length * 8;
+  b.push(0x80); while (b.length % 64 !== 56) b.push(0);
+  for (let i = 7; i >= 0; i--) b.push(i > 3 ? 0 : (l >>> (i * 8)) & 255);
+  let h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < b.length; o += 64) {
+    const w = [];
+    for (let i = 0; i < 16; i++) w[i] = (b[o + 4 * i] << 24) | (b[o + 4 * i + 1] << 16) | (b[o + 4 * i + 2] << 8) | b[o + 4 * i + 3];
+    for (let i = 16; i < 64; i++) { const s0 = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10); w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0; }
+    let [a, bb, c, d, e, f, g, hh] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (hh + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0, t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+      hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+    }
+    h = h.map((v, i) => (v + [a, bb, c, d, e, f, g, hh][i]) | 0);
+  }
+  return h.map(v => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+const pinHash = p => { if (!S.pinSalt) S.pinSalt = L.uid(); return sha256(S.pinSalt + ':' + p); };
+const LK = { mode: 'unlock', entry: '', first: '' };
+function lockUi() {
+  $('#lock-h').textContent = t(LK.mode === 'unlock' ? 'enterPin' : LK.mode === 'new' ? 'newPin' : 'confirmPin');
+  $('#lock-dots').innerHTML = Array.from({ length: Math.max(4, LK.entry.length) }, (_, i) => `<i class="${i < LK.entry.length ? 'on' : ''}"></i>`).join('');
+  $('#lock-bio').hidden = !(LK.mode === 'unlock' && S.bio && N.bioAvailable());
+  $('#lock-x').hidden = LK.mode === 'unlock';
+}
+function showLock(mode) {
+  LK.mode = mode; LK.entry = ''; LK.first = ''; $('#lock-msg').textContent = '';
+  $('#pad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 'ok', 0, '<'].map(k => `<button data-p="${k}" aria-label="${k === '<' ? 'Delete' : k === 'ok' ? t('unlock') : k}">${k === '<' ? '&#9003;' : k === 'ok' ? '&#10003;' : I.num(k)}</button>`).join('');
+  $('#lock').hidden = false; ui.locked = mode === 'unlock'; lockUi();
+  if (mode === 'unlock' && S.bio && N.bioAvailable()) tryBio();
+}
+function tryBio() { N.bio(t('app'), t('cancel')).then(() => { $('#lock').hidden = true; ui.locked = false; }, () => {}); }
+function pinEnter() {
+  const p = LK.entry;
+  if (LK.mode === 'unlock') {
+    if (pinHash(p) === S.pinHash) { $('#lock').hidden = true; ui.locked = false; }
+    else { $('#lock-msg').textContent = t('wrongPin'); N.vibrate(200); }
+  } else if (LK.mode === 'new') {
+    if (p.length < 4) return;
+    LK.first = p; LK.mode = 'confirm';
+  } else {
+    if (p !== LK.first) { $('#lock-msg').textContent = t('pinMismatch'); LK.mode = 'new'; }
+    else { S.pinHash = pinHash(p); S.lock = true; persist(); $('#lock').hidden = true; if (ui.panel === 'p-set') renderSettings(); }
+  }
+  LK.entry = ''; lockUi();
+}
+function setPin() { showLock('new'); }
+$('#pad').addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  const k = b.dataset.p;
+  if (k === '<') LK.entry = LK.entry.slice(0, -1);
+  else if (k === 'ok') return pinEnter();
+  else if (LK.entry.length < 6) LK.entry += k;
+  $('#lock-msg').textContent = ''; lockUi();
+  if (LK.mode === 'unlock' && LK.entry.length >= 4 && pinHash(LK.entry) === S.pinHash) pinEnter();
+});
+$('#lock-bio').addEventListener('click', tryBio);
+$('#lock-x').addEventListener('click', () => { $('#lock').hidden = true; if (ui.panel === 'p-set') renderSettings(); });
+
+/* ---------- onboarding ---------- */
+function showOnboarding() {
+  $('#ob').hidden = false; $('#ob-track').scrollLeft = 0; obDots(0);
+  $('#ob-batt').hidden = !N.isApp || N.status().battery !== false;
+}
+function obIndex() { const tr = $('#ob-track'); return Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth)); }
+function obDots(i) { $$('#ob-dots i').forEach((d, j) => d.classList.toggle('on', j === i)); $('#ob-next').textContent = i >= 2 ? t('begin') : t('next'); }
+function obDone() { $('#ob').hidden = true; S.onboarded = true; persist(); }
+$('#ob-track').addEventListener('scroll', () => obDots(obIndex()), { passive: true });
+$('#ob-next').addEventListener('click', () => { const i = obIndex(); if (i >= 2) obDone(); else $('#ob-track').scrollTo({ left: (i + 1) * $('#ob-track').clientWidth, behavior: 'smooth' }); });
+$('#ob-skip').addEventListener('click', obDone);
+$('#ob-batt').addEventListener('click', () => N.openSettings('battery'));
+
+/* ---------- voice ---------- */
+function listen(cb) {
+  if (!N.isApp) { toast(t('voiceFail')); return; }
+  N.voice(S.lang === 'km' ? 'km-KH' : 'en-US').then(txt => { if (txt) cb(txt); }, e => { if (e.message !== 'cancelled') toast(t('voiceFail')); });
+}
+
+/* ---------- events ---------- */
+$('#qa').addEventListener('submit', quickAdd);
+$('#qa-in').addEventListener('input', quickPreview);
+$('#qa-mic').addEventListener('click', () => listen(txt => { $('#qa-in').value = txt; quickPreview(); $('#qa-in').focus(); }));
+$('#add').addEventListener('click', () => openEdit(null, ui.view === 'day' ? ui.sel : L.todayKey()));
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.view = b.dataset.v; if (ui.view === 'day') goTo(ui.sel); renderList(); });
+$('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.cat = b.dataset.c; renderList(); });
+$('#q').addEventListener('input', renderList);
+$('#sort').addEventListener('change', e => { S.sort = e.target.value; persist(); renderList(); });
+$('#selb').addEventListener('click', () => { ui.select = !ui.select; ui.picked.clear(); renderList(); });
+$('#list').addEventListener('click', e => {
+  if (suppressed()) return;
+  const li = e.target.closest('li[data-id]'); if (!li) return;
+  const x = byId(li.dataset.id); if (!x) return;
+  const i = mk(x, li.dataset.k);
+  if (ui.select) { ui.picked.has(i.key) ? ui.picked.delete(i.key) : ui.picked.add(i.key); renderList(); return; }
+  if (e.target.closest('.chk')) toggle(i); else if (e.target.closest('.body')) openEdit(x, i.k);
+});
+$('#bk-done').addEventListener('click', () => { const before = snapshot(); pickedItems().forEach(i => setDone(i.t, i.k, true)); endSelect(); persist(); renderAll(); withUndo(t('markedDone'), before); });
+$('#bk-del').addEventListener('click', () => { const before = snapshot(); new Set(pickedItems().map(i => i.t)).forEach(x => { x.deleted = Date.now(); x.up = Date.now(); }); endSelect(); persist(); renderAll(); withUndo(t('trashed'), before); });
+$('#bk-move').addEventListener('click', () => { $('#mv-date').value = ui.sel; openPanel('p-move'); });
+$('#bk-x').addEventListener('click', endSelect);
+$('#mv-go').addEventListener('click', () => {
+  const k = $('#mv-date').value; if (!L.validKey(k)) return;
+  const before = snapshot();
+  pickedItems().forEach(i => { if (!i.t.repeat) { i.t.date = k; i.t.snooze = {}; i.t.up = Date.now(); } });
+  closeSheet(); endSelect(); persist(); renderAll(); withUndo(t('movedTo', { d: I.fDate(k) }), before);
+});
+$('#calmode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; S.calMode = b.dataset.m; ui.month = firstOfMonth(ui.sel); persist(); renderCal(); });
+$('#prev').addEventListener('click', () => calNav(-1));
+$('#next').addEventListener('click', () => calNav(1));
+$('#todayb').addEventListener('click', () => { goTo(L.todayKey()); ui.view = 'day'; renderAll(); });
+$('#calbody').addEventListener('click', e => {
+  if (suppressed()) return;
+  const chip = e.target.closest('.chip, .ag button');
+  if (chip) { const x = byId(chip.dataset.id); if (x) openEdit(x, chip.dataset.k); return; }
+  const ym = e.target.closest('.ym');
+  if (ym) { ui.month = new Date(ui.month.getFullYear(), +ym.dataset.mon, 1); S.calMode = 'month'; persist(); renderCal(); return; }
+  const d = e.target.closest('[data-k]');
+  if (d) { ui.sel = d.dataset.k; ui.view = 'day'; renderAll(); }
+});
+$('#h-main').addEventListener('click', () => {
+  const h = heroItem(Date.now()); if (!h) return openEdit(null, L.todayKey());
+  goTo(h.k); ui.view = 'day'; renderAll(); $('#tasks').scrollIntoView({ behavior: 'smooth' });
+});
+$('#evs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const x = byId(b.dataset.id); if (x) openEdit(x, b.dataset.k); });
+$('#b-set').addEventListener('click', openSettings);
+$('#b-stats').addEventListener('click', openStats);
+$('#b-ai').addEventListener('click', () => { openPanel('p-ai'); window.AI.open(); });
+$('#upd-x').addEventListener('click', () => { $('#upd').hidden = true; });
+$('#scrim').addEventListener('click', closeSheet);
+$('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
+$('#undo').addEventListener('click', () => { const f = ui.undo; $('#toast').hidden = true; ui.undo = null; if (f) f(); });
+
+/* edit sheet controls */
+$('#p-edit').addEventListener('submit', saveEdit);
+$('#e-kind').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; ui.draft.kind = b.dataset.k; kindUi(); });
+$('#e-rep').addEventListener('change', repUi);
+$('#e-unit').addEventListener('change', repUi);
+$('#e-date').addEventListener('change', () => { if (!ui.editing && ui.draft.days.length <= 1 && L.validKey($('#e-date').value)) { ui.draft.days = [L.pk($('#e-date').value).getDay()]; dayChips(ui.draft.days); } });
+$('#e-days').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const d = +b.dataset.d, ds = ui.draft.days; ui.draft.days = ds.includes(d) ? (ds.length > 1 ? ds.filter(x => x !== d) : ds) : [...ds, d]; dayChips(ui.draft.days); });
+$('#e-rems').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; const m = +b.dataset.m, r = ui.draft.rems; ui.draft.rems = r.includes(m) ? r.filter(x => x !== m) : [...r, m]; remChips(ui.draft.rems); });
+$('#e-subs').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) ui.draft.subs[+i].d = e.target.checked; });
+$('#e-subs').addEventListener('input', e => { const i = e.target.dataset.si; if (i != null) ui.draft.subs[+i].t = e.target.value; });
+$('#e-subs').addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (!b) return; ui.draft.subs.splice(+b.dataset.x, 1); subsHtml(); });
+const addSub = () => { const v = $('#e-sub').value.trim(); if (!v) return; ui.draft.subs.push({ t: v, d: false }); $('#e-sub').value = ''; subsHtml(); $('#e-sub').focus(); };
+$('#e-subadd').addEventListener('click', addSub);
+$('#e-sub').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSub(); } });
+$('#e-aisteps').addEventListener('click', async () => {
+  const title = $('#e-title').value.trim(); if (!title) { toast(t('noTitle')); return; }
+  const b = $('#e-aisteps'); b.disabled = true; b.textContent = t('aiThinking');
+  try {
+    const st = await window.AI.steps(title, $('#e-notes').value.trim());
+    if (!st.length) toast(t('aiNoTasks'));
+    st.forEach(s => ui.draft.subs.push({ t: s, d: false })); subsHtml(); if (st.length) toast(t('aiStepsAdded', { n: st.length }));
+  } catch (e) { toast(e.message === t('aiNone') ? e.message : t('aiErr', { e: e.message })); }
+  b.disabled = false; b.textContent = t('aiSteps');
+});
+$('#e-del').addEventListener('click', () => { const x = byId(ui.editing); closeSheet(); if (x) trashTask(x); });
+$('#e-dup').addEventListener('click', duplicate);
+$('#e-share').addEventListener('click', shareTask);
+$('#e-later').addEventListener('click', () => openPanel('p-later'));
+$('#e-focus').addEventListener('click', () => { const x = byId(ui.editing); openFocus(x); });
+$('#p-later').addEventListener('click', e => { const b = e.target.closest('[data-snz]'); if (b) snooze(b.dataset.snz); });
+$('#f-go').addEventListener('click', focusGo);
+$('#f-stop').addEventListener('click', focusStop);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+
+/* Android hooks */
+window.onBack = () => {
+  if (!$('#lock').hidden && ui.locked) return false;
+  if (!$('#lock').hidden) { $('#lock').hidden = true; return true; }
+  if (!$('#ob').hidden) { obDone(); return true; }
+  if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (ui.select) { endSelect(); return true; }
+  return false;
+};
+window.onAppPause = () => { ui.awayAt = Date.now(); };
+window.onAppResume = () => {
+  if (!store) return;
+  applyInbox();
+  if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
+  ui.heroKey = null; renderAll(); syncNative();
+};
+window.onIntent = what => {
+  if (!store) return;
+  if (what === 'add') openEdit(null, L.todayKey());
+  else if (what === 'today') { goTo(L.todayKey()); ui.view = 'day'; closeSheet(); renderAll(); }
+  else if (what === 'ai') { openPanel('p-ai'); window.AI.open(); }
+  else if (what === 'settings') openSettings();
+  else if (what === 'stats') openStats();
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.theme === 'system') applyTheme(); });
+
+window.APP = { store: () => store, addTasks, toast, closeSheet, listen };
+
+/* ---------- boot ---------- */
+(async () => {
+  store = L.migrate(await N.load()); S = store.settings;
+  L.purge(store);
+  ui.month = firstOfMonth(ui.sel);
+  applyTheme(); applyText();
+  applyInbox();
+  window.AI.bind();
+  renderAll();
+  persist();
+  if (S.lock && S.pinHash) showLock('unlock');
+  else if (!S.onboarded) showOnboarding();
+  setInterval(() => {
+    tick();
+    const k = L.todayKey();
+    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; renderAll(); syncNative(); }
+  }, 1000);
+  setInterval(renderList, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); } });
+  if (S.autoSync) syncPC(true);
+  if (S.updateCheck && Date.now() - (S.lastUpdateCheck || 0) > 86400000) checkUpdate(false);
+  if (store.run && store.run.endAt) focusTick(Date.now());
+  const i = new URLSearchParams(location.search).get('open'); if (i) window.onIntent(i);
+})();
+}

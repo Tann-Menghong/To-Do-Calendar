@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="add_task">New task</string>
+    <string name="today">Today</string>
+    <string name="ai">AI assistant</string>
+    <string name="widget_desc">Countdown to your next task and today\'s list</string>
+</resources>

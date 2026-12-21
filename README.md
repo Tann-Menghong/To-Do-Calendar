@@ -1,0 +1,72 @@
+# To-do Calendar
+
+An Android to-do app with a month calendar, live countdowns and an AI assistant that runs on a small model,
+on the phone itself or on your PC. English and Khmer.
+
+**Download:** the APK is on the [Releases](../../releases/latest) page. It installs over older versions and keeps your tasks.
+
+## What it does
+
+- **Countdown:** the next task (or the one you pin) counts down in days, hours, minutes and seconds, with a strip
+  of upcoming events below it. A flash and a buzz when it reaches zero. Also in the notification bar and on a
+  home-screen widget.
+- **Calendar:** month, week, agenda and year views. Dots show priorities, a ring shows how much of the day is done,
+  Cambodian public holidays for 2026 and 2027 are marked. Swipe to change month; long-press a day to add a task;
+  long-press a task and drag it onto another day to move it.
+- **Tasks:** date, optional time, several reminders, repeat (daily, weekdays, weekly on chosen days, monthly,
+  yearly, every N, until a date), priority, category, checklist, notes. Swipe right to complete, left to delete,
+  with undo. Bulk select, search, sort, tabs for day, upcoming, overdue, countdowns, all and done. Trash keeps
+  deleted tasks for 30 days.
+- **Quick add:** type `Dentist tomorrow 3pm #home !high` or speak it; English and Khmer dates and times are understood.
+- **Reminders that ring:** exact alarms, Done / Snooze buttons on the notification, keep-reminding until done, a
+  full-screen alarm style, a morning summary, and re-arming after a reboot or time-zone change.
+- **AI assistant:** turn a sentence into tasks, break a task into steps, plan your day, choose what to do first,
+  summarise your week. Answers come from:
+  - **the phone:** a small GGUF model (for example `gemma3:1b`, or `qwen3.5:4b` for Khmer on phones with 8 GB+
+    RAM) running offline through [llama.cpp](https://github.com/ggml-org/llama.cpp);
+  - **your PC:** any [Ollama](https://ollama.com) model, through the companion server, when the phone is on the same Wi-Fi.
+- **Focus timer:** a 25/5-minute timer linked to a task, which keeps running in the background.
+- **Stats:** done per week, streak, on-time rate, by category, focus minutes.
+- **Your data:** everything stays on the phone. Backup and restore to a file, CSV export, `.ics` calendar import,
+  sync with the PC companion. Optional PIN or fingerprint lock.
+- Light, dark or system theme; five colours; text size; Khmer numerals.
+
+## The PC companion
+
+`companion/server.py` needs only Python 3.8+. Run `companion/start-companion.bat` (or `python companion/server.py`). It prints:
+
+- the address and key to enter in the app (Settings → AI assistant);
+- `http://localhost:8787`, the same app in a PC browser, sharing its tasks with the phone through sync.
+
+It serves the phone the PC's Ollama chat (Ollama itself stays on localhost), copies a small installed model to the
+phone, and keeps the synced tasks in `companion/data/`. Windows asks once whether to allow it on private networks:
+allow it, or the phone cannot connect.
+
+## Building
+
+No Gradle. You need JDK 17, the Android SDK (platform 34, build-tools 34.0.0) and, for the phone AI engine, the NDK
+(r27) and CMake 3.22, under `%USERPROFILE%\android-tools` (or set `ANDROID_TOOLS`).
+
+```powershell
+# once, for the on-phone AI engine (llama.cpp source in android-tools\llama.cpp)
+powershell -ExecutionPolicy Bypass -File native\build-native.ps1
+# every time
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+`build.ps1` runs the tests (`node --test tests`), then aapt2, javac, d8, packs the native libraries, aligns and
+signs. The first build creates `todo-release.keystore` and `signing.local.ps1`; keep both private and safe, since
+updates only install over the app when signed with the same key.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `assets/` | the app's interface: `index.html`, `js/logic.js` (dates, repeats, reminders, parsing, sync, stats), `js/app.js`, `js/ai.js`, `js/i18n.js`, `js/holidays.js`, `js/native.js` |
+| `src/app/todocalendar/` | Android side: WebView, reminders, alarm screen, widget, countdown notification, on-phone AI |
+| `native/` | JNI wrapper around llama.cpp |
+| `companion/` | the PC server |
+| `tests/` | unit tests for `logic.js` |
+
+Holiday dates come from the published Cambodian sub-decrees for 2026 and 2027; lunar holidays can move, so check
+official announcements.
