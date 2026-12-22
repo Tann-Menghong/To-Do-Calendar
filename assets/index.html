@@ -305,6 +305,9 @@ main{display:grid}
 .bar{display:grid;grid-template-columns:5.5rem minmax(0,1fr) 2.2rem;gap:.5rem;align-items:center;font-size:.85rem}
 .bar div{height:.9rem;border-radius:4px;background:var(--line);overflow:hidden}
 .bar div i{display:block;height:100%;background:var(--hot);border-radius:4px}
+.bar div.wk{position:relative}.bar div.wk i{position:absolute;left:0;top:0}.bar div.wk i.plan{background:var(--hot);opacity:.22}
+.wbars .bar{grid-template-columns:5.5rem minmax(0,1fr) 4.2rem}.wbars .bar.cur span{color:var(--ink);font-weight:700}.wbars b.fut{color:var(--mute);font-weight:400}
+.tpls{margin:-.2rem 0 .2rem}
 .bar b{text-align:right}
 .trow{display:flex;align-items:center;gap:.5rem;border-bottom:1px solid var(--line);padding:.4rem 0}
 .trow span{flex:1;overflow-wrap:anywhere}
@@ -442,6 +445,7 @@ main{display:grid}
   <form class="panel" id="p-edit" hidden autocomplete="off">
     <div class="ph"><h2 id="e-h"></h2><button type="button" class="ib" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div class="seg" id="e-kind"><button type="button" data-k="task" data-t="kindTask">To-do</button><button type="button" data-k="event" data-t="kindEvent">Countdown</button></div>
+    <div class="chips tpls" id="e-tpls" hidden></div>
     <label><span data-t="fTitle">Title</span><input id="e-title" enterkeyhint="done" maxlength="140" data-tp="fTitlePh"></label>
     <div class="row2">
       <label><span data-t="fDate">Date</span><input type="date" id="e-date" required></label>
@@ -473,10 +477,11 @@ main{display:grid}
     <label><span data-t="fNotes">Notes</span><textarea id="e-notes" rows="2" maxlength="1000"></textarea></label>
     <label class="sw"><span data-t="fPin">Show in the big countdown</span><input type="checkbox" id="e-pin"></label>
     <div class="acts" id="e-more">
-      <button type="button" class="btn sm" id="e-focus" data-t="focus">Focus</button>
-      <button type="button" class="btn sm" id="e-later" data-t="later">Remind me later</button>
-      <button type="button" class="btn sm" id="e-dup" data-t="dup">Duplicate</button>
-      <button type="button" class="btn sm" id="e-share" data-t="share">Share</button>
+      <button type="button" class="btn sm" id="e-focus" data-t="focus" data-ex>Focus</button>
+      <button type="button" class="btn sm" id="e-later" data-t="later" data-ex>Remind me later</button>
+      <button type="button" class="btn sm" id="e-dup" data-t="dup" data-ex>Duplicate</button>
+      <button type="button" class="btn sm" id="e-share" data-t="share" data-ex>Share</button>
+      <button type="button" class="btn sm" id="e-savetpl" data-t="saveTpl">Save as template</button>
     </div>
     <div class="acts stick">
       <button type="button" class="btn danger" id="e-del" data-t="del">Delete</button><span class="sp"></span>

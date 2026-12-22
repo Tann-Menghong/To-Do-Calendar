@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="add_task">កិច្ចការថ្មី</string>
+    <string name="share_label">បន្ថែមជាកិច្ចការ</string>
     <string name="today">ថ្ងៃនេះ</string>
     <string name="ai">ជំនួយការ AI</string>
     <string name="widget_desc">រាប់ថយក្រោយទៅកិច្ចការបន្ទាប់ និងបញ្ជីថ្ងៃនេះ</string>

@@ -26,7 +26,7 @@ const KEY = 'todo-cal-v2';
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.8'; },
+  version() { return safe('version') || '2.0.9'; },
 
   async load() {
     if (A) return safe('load') || '';
@@ -39,6 +39,7 @@ const N = {
     if (web) { pending = json; clearTimeout(saveTimer); saveTimer = setTimeout(() => { fetch('api/data', { method: 'POST', body: pending, headers: { 'Content-Type': 'application/json' } }).catch(() => {}); }, 400); }
   },
   takeInbox() { try { return JSON.parse(safe('takeInbox') || '[]'); } catch (e) { return []; } },
+  takeShared() { return A ? String(safe('takeShared') || '') : ''; },
 
   setReminders(list) { safe('setReminders', JSON.stringify(list)); },
   setCountdown(list) { safe('setCountdown', JSON.stringify(list)); },

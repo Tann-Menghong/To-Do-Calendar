@@ -7,6 +7,18 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## New in 2.0.9
+- **Travel time to work:** set how long it takes to get to work. The work card shows *Leave home in …* before work,
+  the start reminder becomes *Time to go to work* that much earlier, and the widget lists *Leave home for work*.
+- **Evening preview:** pick a time (for example 8 PM) to get tomorrow's work hours, a holiday, and tomorrow's tasks
+  the evening before.
+- **Work hours report** in Stats: worked this week and this month against the plan, late starts, overtime, and a bar
+  for each day of the week (pale = planned).
+- **Templates:** in a task, tap *Save as template*; new tasks then show your templates at the top, and one tap fills
+  in the title, time, repeat, reminders, priority, category, checklist and notes. Remove them in Settings.
+- **Share into the app:** share text from Telegram, Chrome or any app and pick *Add as a task*. The first line
+  becomes the task (dates and times are understood) and the whole text goes into the notes.
+
 ## Days off (2.0.8)
 - **Public holidays are days off** for the work countdown and work reminders (Cambodian holidays are built in; switch it off in Settings > Work hours if you work them). Settings shows the next holiday that falls on a work day.
 - **Day off today** on the work card before work starts (sick day, leave); **Work today** undoes it, and also lets you work a holiday. Tapping *Start now* on a day off counts it as worked.
