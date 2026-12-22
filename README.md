@@ -7,6 +7,13 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Days off (2.0.8)
+- **Public holidays are days off** for the work countdown and work reminders (Cambodian holidays are built in; switch it off in Settings > Work hours if you work them). Settings shows the next holiday that falls on a work day.
+- **Day off today** on the work card before work starts (sick day, leave); **Work today** undoes it, and also lets you work a holiday. Tapping *Start now* on a day off counts it as worked.
+- **My days off** in Settings: add future days off, tap one to remove it.
+- **Widget and countdown notification** show your next work moment (*Work starts*, *Break*, *Back to work*, *Leave work*) alongside your tasks. Switch it off in Settings > Work hours.
+- Fixes: the widget moves on by itself when a countdown ends; the bottom bar hides while you type; the status bar matches the lock and welcome screens and no longer flashes red at start; a lone "!" in quick add means high priority; the morning summary also lists that day's work hours (or the holiday); the Morning summary setting had the wrong hint.
+
 ## Screens (2.0.7)
 Three pages, switched with the bar at the bottom:
 - **Today:** your work card, the next thing coming up with its countdown, countdown chips, quick add and today's tasks.

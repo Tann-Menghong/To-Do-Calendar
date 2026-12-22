@@ -57,8 +57,13 @@ const workText = (kind, p, next) => ({
   break: { title: t('wRemBreak'), text: next ? t('wRemBreakT', { t: clock(next.start) }) : '' },
   end: { title: t('wRemOut'), text: t('wRemOutT') }
 }[kind]);
-const sumText = list => ({ title: list.length === 1 ? t('sumTitle1') : t('sumTitle', { n: list.length }),
-  text: list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ') });
+/* Morning summary: that day's work hours (or why it is off), then its tasks. */
+const sumText = (list, k) => {
+  const ps = S.work && k ? L.workPeriods(S, k) : [], why = S.work && k ? L.offDay(S, k) : '';
+  const work = ps.length ? '💼 ' + ps.map(span).join(', ') : why ? '💼 ' + (why === 'off' ? t('dayOff') : why) : '';
+  return { title: list.length === 1 ? t('sumTitle1') : t('sumTitle', { n: list.length }),
+    text: [work, list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ')].filter(Boolean).join(' · ') };
+};
 
 /* ---------- native sync: reminders, countdown, widget, badge ---------- */
 /* Android calls are batched and skipped when nothing changed: rescheduling alarms is slow, and a tap
@@ -76,6 +81,12 @@ function doSyncNative(now) {
   once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400),
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
   const up = L.upcoming(store.tasks, now, 2).slice(0, 30).map(i => ({ title: i.t.title, at: i.due, when: whenText(i) }));
+  if (S.work && S.workWidget !== false) {
+    const wt = { start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
+    const marks = L.workMarks(S, now, 2).map(m => ({ title: '💼 ' + t(wt[m.kind]), at: m.at,
+      when: (m.k === today ? '' : I.fDate(m.k, { weekday: 'short' }) + ' · ') + clock(m.at) }));
+    up.push(...marks); up.sort((a, b) => a.at - b.at); up.length = Math.min(up.length, 30);
+  }
   once('cd', S.ongoing ? up : [], N.setCountdown);
   const todays = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').sort((a, b) => a.due - b.due);
   const late = L.lateList(store.tasks, now).length, h = heroItem(now);
@@ -95,7 +106,13 @@ function applyTheme() {
   r.style.setProperty('--hot2', d ? ac[3] : ac[1]);
   r.style.setProperty('--fs', (S.size || 100) / 100);
   r.lang = S.lang === 'km' ? 'km' : 'en';
-  N.setBars(d ? '#131011' : '#f6f4f1', d ? '#1d1816' : '#ffffff', !d);
+  syncBars();
+}
+/* The lock and welcome screens are full-screen accent colour: give the phone's bars the same colour there. */
+function syncBars() {
+  const d = dark(), ac = ACCENTS[S.accent] || ACCENTS.vermilion, full = !$('#lock').hidden || !$('#ob').hidden;
+  if (full) N.setBars(d ? ac[2] : ac[0], d ? ac[2] : ac[0], false);
+  else N.setBars(d ? '#131011' : '#f6f4f1', d ? '#1d1816' : '#ffffff', !d);
 }
 function applyText() {
   I.S.lang = S.lang; I.S.khNum = S.khNum;
@@ -160,9 +177,11 @@ function renderWork(now) {
       sub = w.next ? t('wCanBreak', { t: clock(w.next.rs) }) : t('wCanLeave'); break;
     case 'break': state = t('wsBreak'); pin = true; sub = t('wBack') + ' ' + hms(w.left) + at(w.p.rs); break;
     case 'before': state = t('wsBefore'); pin = true; sub = t('wBefore') + ' ' + hms(w.left) + at(w.p.rs); break;
-    case 'next':
-      off = true; state = w.dayTotal ? t('wsDone') : t('dayOff'); lab = t('wNext'); big = hms(w.left);
+    case 'next': {
+      const why = L.offDay(S, L.todayKey(now));
+      off = true; state = why && why !== 'off' ? why : w.dayTotal ? t('wsDone') : t('dayOff'); lab = t('wNext'); big = hms(w.left);
       sub = I.fDate(w.p.k, { weekday: 'short', month: 'short', day: 'numeric' }) + at(w.p.start) + (w.worked > 60000 ? ' · ' + t('wWorkedToday', { d: dur(w.worked) }) : ''); break;
+    }
   }
   box.classList.toggle('over', w.phase === 'over'); box.classList.toggle('off', off);
   $('#w-lab').textContent = '💼 ' + lab; $('#w-state').textContent = state;
@@ -174,9 +193,27 @@ function renderWork(now) {
     return `<span class="${done ? 'done' : cur ? 'now' : ''}">${done ? '✓ ' : ''}${esc(span(p))}</span>`;
   }).join('');
   if ($('#w-steps').innerHTML !== steps) $('#w-steps').innerHTML = steps;
-  const bi = $('#w-in'), bo = $('#w-out');
+  const bi = $('#w-in'), bo = $('#w-out'), bf = $('#w-off'), today = L.todayKey(now);
   bi.hidden = !pin; bo.hidden = !pout;
+  // before work: "Day off today"; on a day off that has work hours: "Work today" to undo
+  const offNow = !!L.offDay(S, today) && (L.schedOf(S)[L.pk(today).getDay()] || []).length > 0;
+  const canOff = w.phase === 'before' && w.p.k === today && !Object.keys((S.workLog || {})[today] || {}).length;
+  bf.hidden = !(canOff || (w.phase === 'next' && offNow));
+  bf.textContent = canOff ? t('wOffToday') : t('wWorkToday');
   bi.textContent = t('wStart'); bo.textContent = w.phase === 'work' && !w.last ? t('wBreakNow') : t('wLeave');
+}
+function dayOffTap() {
+  const today = L.todayKey(), before = { off: S.workOff, on: S.workOn };
+  S.workOff = L.pruneDays(S.workOff, today); S.workOn = L.pruneDays(S.workOn, today);
+  if (L.offDay(S, today)) {                                       // off today: work after all
+    S.workOff = S.workOff.filter(k => k !== today);
+    if (L.offDay(S, today)) S.workOn = L.pruneDays([...S.workOn, today], today);   // a holiday
+    toast(t('wOnT'));
+  } else {
+    S.workOn = S.workOn.filter(k => k !== today); S.workOff = L.pruneDays([...S.workOff, today], today);
+    toast(t('wOffT'), () => { S.workOff = before.off; S.workOn = before.on; persist(); renderHero(Date.now()); });
+  }
+  N.vibrate(20); persist(); renderHero(Date.now());
 }
 function workTap(out) {
   const now = Date.now(), w = L.workState(S, now); if (!w || w.phase === 'next') return;
@@ -780,7 +817,7 @@ function renderSettings() {
     <label><span>${esc(t('allDayTime'))}</span><input type="time" data-set="allDayTime" value="${esc(S.allDayTime)}"></label>
     ${sel('snoozeMin', t('snoozeLen'), [5, 10, 15, 30].map(n => [n, mins(n)]))}
     <label><span>${esc(t('summaryT'))}</span><input type="time" data-set="summary" value="${esc(S.summary)}"></label>
-    <p class="hint">${esc(t('off'))}: ${esc(t('timeHint').replace(/\.$/, ''))}</p>
+    <p class="hint">${esc(t('sumHint'))}</p>
     ${N.isApp ? sw('ongoing', t('ongoing')) + sw('badge', t('badge')) + `<p class="note">${esc(t('badgeNote'))}</p>
     <div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button><button class="btn sm" data-open="sound">${esc(t('soundRem'))}</button><button class="btn sm" data-open="alarmsound">${esc(t('soundAlarm'))}</button></div>` : ''}</div>`);
   const sched = L.schedOf(S), wd = d => I.fDate(L.addDays('2026-12-20', d), { weekday: 'short' });
@@ -789,6 +826,10 @@ function renderSettings() {
       ${(sched[d] || []).map((p, i) => `<span class="wp"><input type="time" data-wt="${d}:${i}:0" value="${esc(p[0])}" aria-label="${esc(t('wFrom'))}"><i>–</i><input type="time" data-wt="${d}:${i}:1" value="${esc(p[1])}" aria-label="${esc(t('wTo'))}"><button class="ib" data-wdel="${d}:${i}" aria-label="${esc(t('del'))}">${X}</button></span>`).join('') || `<span class="note">${esc(t('dayOff'))}</span>`}
       <button class="btn sm" data-wadd="${d}">+ ${esc(t('addPeriod'))}</button></div></div>`).join('')}</div>
     <div class="acts"><button class="btn sm" data-wcopy="1">${esc(t('copyWk', { d: wd(1) }))}</button></div>
+    ${sw('workHol', t('wHolOff'))}${nextHolNote()}
+    <div class="fl"><span>${esc(t('wDaysOff'))}</span><div class="chips">${L.pruneDays(S.workOff, L.todayKey()).filter(k => k >= L.todayKey()).map(k => `<button data-woffdel="${k}" aria-label="${esc(t('del'))}">${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))} ✕</button>`).join('') || `<span class="note">${esc(t('wNoDaysOff'))}</span>`}</div></div>
+    <label><span>${esc(t('wAddOff'))}</span><input type="date" id="s-woff" min="${L.todayKey()}"></label>
+    ${N.isApp ? sw('workWidget', t('wsWidget')) : ''}
     ${N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? t('uMin', { n: m }) : t('remAt')])) : ''}</div>`);
   h.push(`<div class="sec"><h3>${esc(t('sCats'))}</h3>${store.cats.map(c => `<div class="catrow"><input type="color" value="${esc(c.color)}" data-cc="${esc(c.id)}" aria-label="${esc(t('accent'))}"><input data-cn="${esc(c.id)}" value="${esc(catName(c))}" maxlength="30" aria-label="${esc(t('catName'))}"><button data-cdel="${esc(c.id)}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('')}
     <button class="btn sm" data-act="addcat">${esc(t('addCat'))}</button></div>`);
@@ -836,6 +877,15 @@ async function loadPcModels() {
   }
   const out = $('#s-ping'); if (out && p.ok) out.textContent = t('connOk', { n: p.info.name || 'PC' });
 }
+function nextHolNote() {
+  if (S.workHol === false) return '';
+  const today = L.todayKey();
+  for (let i = 0; i <= 120; i++) {
+    const k = L.addDays(today, i), n = S.holidays !== false ? H.get(k, S.lang) : '';
+    if (n && (L.schedOf(S)[L.pk(k).getDay()] || []).length) return `<p class="note">${esc(t('wNextHol', { d: I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }), n }))}</p>`;
+  }
+  return '';
+}
 function openSettings() { renderSettings(); openPanel('p-set'); showUpdLog(); }
 const SET_NUM = new Set(['workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
 $('#p-set').addEventListener('change', e => {
@@ -843,6 +893,11 @@ $('#p-set').addEventListener('change', e => {
   if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
   if (el.dataset.cc) { const c = catOf(el.dataset.cc); if (c) { c.color = el.value; c.up = Date.now(); persist(); renderList(); } return; }
   if (el.dataset.cn) { const c = catOf(el.dataset.cn); if (c && el.value.trim()) { if (S.lang === 'km') c.km = el.value.trim(); else c.name = el.value.trim(); c.up = Date.now(); persist(); renderList(); } return; }
+  if (el.id === 's-woff') {
+    const k = el.value, today = L.todayKey();
+    if (L.validKey(k) && k >= today) { S.workOff = L.pruneDays([...(S.workOff || []), k], today); S.workOn = (S.workOn || []).filter(x => x !== k); persist(); renderSettings(); renderHero(Date.now()); toast(t('wOffAdded', { d: I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }) })); }
+    return;
+  }
   if (el.dataset.wt) {
     const [d, i, j] = el.dataset.wt.split(':').map(Number), sc = L.schedOf(S).map(x => (x || []).map(p => p.slice()));
     if (sc[d] && sc[d][i] && L.validTime(el.value) && el.value) { sc[d][i][j] = el.value; S.workSched = sc; persist(); renderHero(Date.now()); }
@@ -859,6 +914,7 @@ $('#p-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.accent) { S.accent = b.dataset.accent; persist(); applyTheme(); renderSettings(); return; }
   if (b.dataset.rem) { const m = +b.dataset.rem; S.rems = S.rems.includes(m) ? S.rems.filter(x => x !== m) : [...S.rems, m].sort((a, c) => a - c); persist(); b.setAttribute('aria-pressed', S.rems.includes(m)); return; }
+  if (b.dataset.woffdel) { S.workOff = (S.workOff || []).filter(k => k !== b.dataset.woffdel); persist(); renderSettings(); renderHero(Date.now()); return; }
   if (b.dataset.wadd || b.dataset.wdel || b.dataset.wcopy) {
     const sc = L.schedOf(S).map(d => (d || []).map(p => p.slice()));          // copy: never change the defaults in place
     if (b.dataset.wadd) { const d = sc[+b.dataset.wadd], last = d[d.length - 1]; d.push(last ? [last[1] < '13:00' ? '13:30' : last[1], '17:30'] : ['07:30', '11:30']); }
@@ -1072,6 +1128,7 @@ $('#sort').addEventListener('change', e => { S.sort = e.target.value; persist();
 $('#selb').addEventListener('click', () => { ui.select = !ui.select; ui.picked.clear(); renderList(); });
 $('#w-in').addEventListener('click', () => workTap(false));
 $('#w-out').addEventListener('click', () => workTap(true));
+$('#w-off').addEventListener('click', dayOffTap);
 $('#tips').addEventListener('click', e => { const b = e.target.closest('[data-tip]'); if (b) tipAction(b); });
 $('#list').addEventListener('click', e => {
   if (suppressed()) return;
@@ -1186,6 +1243,20 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if
 
 window.APP = { store: () => store, addTasks, toast, closeSheet, listen };
 
+new MutationObserver(() => { if (S) syncBars(); }).observe($('#lock'), { attributes: true, attributeFilter: ['hidden'] });
+new MutationObserver(() => { if (S) syncBars(); }).observe($('#ob'), { attributes: true, attributeFilter: ['hidden'] });
+/* While typing on the page (quick add, search), the keyboard would push the bottom bar and + up over the text: hide them. */
+const typing = e => e && e.matches && e.matches('main input:not([type=checkbox]):not([type=radio]):not([type=color]), main textarea');
+// Android's Back closes the keyboard but keeps the focus, so go by the screen height: the keyboard makes it much shorter.
+let fullH = window.innerHeight;
+function kbCheck() {
+  const h = window.innerHeight; if (h > fullH) fullH = h;
+  document.body.classList.toggle('kb', typing(document.activeElement) && h < fullH * 0.8);
+}
+window.addEventListener('resize', kbCheck);
+window.addEventListener('orientationchange', () => { fullH = 0; setTimeout(kbCheck, 300); });
+document.addEventListener('focusin', () => setTimeout(kbCheck, 350));
+document.addEventListener('focusout', () => setTimeout(kbCheck, 60));
 /* The + button hides while the quick-add bar is on screen, so it never covers that bar's Add button. */
 if ('IntersectionObserver' in window) {
   new IntersectionObserver(es => { for (const e of es) $('#add').classList.toggle('away', e.isIntersecting); }, { threshold: 0.01 }).observe($('#qa'));

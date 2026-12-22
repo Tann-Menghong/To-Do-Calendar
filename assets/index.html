@@ -76,6 +76,8 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 #work .wa .sp{flex:1}
 #work .wa button{background:#fff;color:var(--hot2);font-weight:800;border-radius:99px;min-height:44px;padding:0 1.15rem}
 #work .wa button#w-in{background:rgba(255,255,255,.22);color:#fff}
+#work .wa button#w-off{background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:0 .4rem;font-weight:700}
+#work.off .wa button#w-off{color:var(--hot)}
 #work.over #w-time{color:#ffe08a}
 #work.off{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 2px 6px rgba(0,0,0,.04)}
 #work.off .wh em,#work.off #w-steps span{background:var(--soft)}
@@ -127,6 +129,7 @@ body:not([data-page=today]) #today,body:not([data-page=cal]) #cal{display:none}
 body:not([data-page=tasks]) #tabs,body:not([data-page=tasks]) #cats,body:not([data-page=tasks]) .tools{display:none!important}
 body[data-page=cal] #qa,body[data-page=cal] #qa-prev,body:not([data-page=today]) #tips{display:none!important}
 #tabs [data-v=day]{display:none}
+body.kb #nav,body.kb #add{display:none}
 
 main{display:grid}
 @media(min-width:760px){body[data-page=cal] main{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start}body[data-page=cal] #cal{position:sticky;top:4.5rem}}
@@ -361,7 +364,7 @@ main{display:grid}
       <b id="w-time" class="num"></b>
       <div class="wbar"><i id="w-bar"></i></div>
       <div id="w-steps"></div>
-      <div class="wa"><span id="w-sub" class="num"></span><span class="sp"></span><button id="w-in" hidden></button><button id="w-out" hidden></button></div>
+      <div class="wa"><span id="w-sub" class="num"></span><span class="sp"></span><button id="w-off" hidden></button><button id="w-in" hidden></button><button id="w-out" hidden></button></div>
     </div>
     <div id="w-setup" class="card" hidden><span data-t="wSetup">Count down your work hours</span><button class="btn sm pri" id="w-on" data-t="wSetupB">Turn on</button><button class="ib" id="w-nohint" data-ta="cancel" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div id="nu" class="card">
