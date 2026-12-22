@@ -26,7 +26,7 @@ const KEY = 'todo-cal-v2';
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.1'; },
+  version() { return safe('version') || '2.0.6'; },
 
   async load() {
     if (A) return safe('load') || '';
@@ -76,12 +76,16 @@ const N = {
   voice(lang) { return call('voice', [lang]); },
   bioAvailable() { return !!safe('bioAvailable'); },
   bio(title, cancel) { return call('bio', [title, cancel]); },
+  canInstall() { return !!(A && typeof A.installUpdate === 'function'); },
+  installUpdate(url, alt, mode, onProg) { return call('installUpdate', [url, alt || '', mode || 'auto'], onProg); },
+  canInstallNow() { return safe('canInstallPackages') !== false; },
+  updateLog() { try { return JSON.parse(safe('updateLog') || 'null'); } catch (e) { return null; } },
   async checkUpdate(repo) {
     if (A) return JSON.parse(await call('checkUpdate', [repo]));
     const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json(), a = (j.assets || []).find(x => /\.apk$/i.test(x.name));
-    return { tag: j.tag_name, page: j.html_url, url: a ? a.browser_download_url : j.html_url };
+    return { tag: j.tag_name, page: j.html_url, url: a ? a.browser_download_url : j.html_url, api: a ? a.url : '' };
   },
 
   ai: {

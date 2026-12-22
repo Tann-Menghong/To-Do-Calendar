@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -239,13 +240,65 @@ final class Bridge {
                 String url = j.optString("html_url");
                 if (as != null) for (int k = 0; k < as.length(); k++) {
                     JSONObject x = as.getJSONObject(k);
-                    if (x.optString("name").toLowerCase().endsWith(".apk")) { url = x.optString("browser_download_url"); break; }
+                    if (x.optString("name").toLowerCase().endsWith(".apk")) { url = x.optString("browser_download_url"); out.put("api", x.optString("url")); break; }
                 }
                 out.put("url", url);
                 cb(id, true, out.toString());
             } catch (Exception e) { cb(id, false, e.getMessage()); }
         });
     }
+    /** Download the release APK, check it and install it. mode "auto": Android's PackageInstaller first
+     *  (lets later updates run with fewer taps); if the phone refuses that (some brands do), or mode is
+     *  "view", open the file in the phone's own installer, like tapping an APK in a file manager. */
+    @JavascriptInterface public void installUpdate(int id, String url, String alt, String mode) {
+        io.execute(() -> {
+            String step = "start";
+            try {
+                if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                    a.runOnUiThread(() -> {
+                        try { a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()))); }
+                        catch (ActivityNotFoundException ignored) { }
+                    });
+                    updLog("permission", "waiting for Install unknown apps"); cb(id, false, "permission"); return;
+                }
+                step = "download";
+                File f = Updater.download(ctx, new String[] { url, alt }, p -> prog(id, p));
+                step = "check";
+                Updater.verify(ctx, f);
+                if ("view".equals(mode)) { viewInstall(id, "chosen"); return; }
+                step = "install";
+                InstallReceiver.listener = (st, msg, confirm) -> {
+                    if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                        if (confirm != null) a.runOnUiThread(() -> {
+                            try { a.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                            catch (Exception e) { viewInstall(id, "confirm screen: " + e.getMessage()); }
+                        });
+                        prog(id, 101);  // 101 = waiting for the user to confirm
+                    } else if (st == PackageInstaller.STATUS_SUCCESS) { updLog("ok", "installed"); cb(id, true, "installed"); }
+                    else if (st == PackageInstaller.STATUS_FAILURE_ABORTED) { updLog("install", "cancelled" + (msg == null ? "" : ": " + msg)); cb(id, false, "cancelled"); }
+                    else viewInstall(id, msg == null ? "status " + st : msg);   // refused: try the phone's own installer
+                };
+                try { Updater.install(ctx, f); } catch (Exception e) { viewInstall(id, String.valueOf(e.getMessage())); }
+            } catch (Exception e) { updLog(step, String.valueOf(e.getMessage())); cb(id, false, step + ": " + e.getMessage()); }
+        });
+    }
+    /** Hand the downloaded APK to the phone's installer screen. */
+    private void viewInstall(int id, String why) {
+        updLog("system installer", why);
+        a.runOnUiThread(() -> {
+            try {
+                a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(ApkProvider.URI, ApkProvider.MIME)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                cb(id, true, "opened");
+            } catch (Exception e) { updLog("system installer", String.valueOf(e.getMessage())); cb(id, false, "install: " + e.getMessage()); }
+        });
+    }
+    private void updLog(String step, String msg) {
+        try { prefs().edit().putString("updLog", new JSONObject().put("at", System.currentTimeMillis()).put("step", step).put("msg", msg).toString()).apply(); }
+        catch (Exception ignored) { }
+    }
+    @JavascriptInterface public String updateLog() { return prefs().getString("updLog", ""); }
+    @JavascriptInterface public boolean canInstallPackages() { return ctx.getPackageManager().canRequestPackageInstalls(); }
     private static String readAll(InputStream in) throws Exception {
         ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n;
         while ((n = in.read(b)) > 0) bo.write(b, 0, n);

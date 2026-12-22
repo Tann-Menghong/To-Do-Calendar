@@ -180,3 +180,168 @@ test('csv escapes and labels', () => {
   const out = L.csv(store, { repeat: () => '' });
   assert.ok(out.includes('"Say ""hi"", then go"'));
 });
+
+/* ---------- smart helpers ---------- */
+const CATS = [{ id: 'health' }, { id: 'work' }, { id: 'home' }];
+
+test('guessCat learns the category you usually use for a word', () => {
+  const ts = [T({ title: 'Gym legs', cat: 'health' }), T({ title: 'gym with Dara', cat: 'health' }), T({ title: 'Gym', cat: 'health' }),
+    T({ title: 'Send report', cat: 'work' }), T({ title: 'report draft', cat: 'work' })];
+  assert.equal(L.guessCat(ts, 'gym tomorrow', CATS), 'health');
+  assert.equal(L.guessCat(ts, 'Finish the REPORT', CATS), 'work');
+  assert.equal(L.guessCat(ts, 'buy milk', CATS), '');
+  // a single old task is not enough, and a deleted category is ignored
+  assert.equal(L.guessCat([T({ title: 'piano', cat: 'home' })], 'piano', CATS), '');
+  assert.equal(L.guessCat(ts, 'gym', [{ id: 'work' }]), '');
+  // mixed history: no clear winner -> no guess
+  const mixed = [T({ title: 'call mom', cat: 'home' }), T({ title: 'call boss', cat: 'work' }), T({ title: 'call bank', cat: 'health' })];
+  assert.equal(L.guessCat(mixed, 'call', CATS), '');
+});
+
+test('guessCat keeps Khmer words whole (vowel signs are not split off)', () => {
+  const ts = [T({ title: 'ហាត់ប្រាណ ព្រឹក', cat: 'health' }), T({ title: 'ហាត់ប្រាណ', cat: 'health' })];
+  assert.equal(L.guessCat(ts, 'ហាត់ប្រាណ ស្អែក', CATS), 'health');
+  assert.ok(L.words('ហាត់ប្រាណ').includes('ហាត់ប្រាណ'));
+});
+
+test('guessPrio spots urgent and optional words', () => {
+  assert.equal(L.guessPrio('Exam revision'), 2);
+  assert.equal(L.guessPrio('URGENT call bank'), 2);
+  assert.equal(L.guessPrio('ការងារបន្ទាន់'), 2);
+  assert.equal(L.guessPrio('maybe clean garage'), 0);
+  assert.equal(L.guessPrio('buy milk'), null);
+  assert.equal(L.guessPrio('examine'), null);
+});
+
+test('clashes finds open timed tasks within 30 minutes on that day', () => {
+  const a = T({ id: 'a', title: 'Meeting', date: '2026-12-23', time: '18:00' });
+  const b = T({ id: 'b', title: 'Gym', date: '2026-12-23', time: '18:20' });
+  const c = T({ id: 'c', title: 'Dinner', date: '2026-12-23', time: '19:00' });
+  const d = T({ id: 'd', title: 'Done one', date: '2026-12-23', time: '18:10', done: true });
+  const e = T({ id: 'e', title: 'Daily standup', date: '2026-12-01', time: '17:45', repeat: { f: 'day', n: 1 } });
+  const ts = [a, b, c, d, e];
+  assert.deepEqual(L.clashes(ts, a, '2026-12-23').map(x => x.id), ['e', 'b']);
+  assert.deepEqual(L.clashes(ts, c, '2026-12-23').map(x => x.id), []);
+  assert.deepEqual(L.clashes(ts, T({ title: 'no time', date: '2026-12-23' }), '2026-12-23'), []);
+});
+
+test('habitStreak counts done repeats in a row; an unfinished today does not break it', () => {
+  const t = T({ title: 'Gym', date: '2026-12-01', repeat: { f: 'day', n: 1 },
+    doneOn: { '2026-12-18': 1, '2026-12-19': 1, '2026-12-20': 1, '2026-12-21': 1 } });
+  assert.equal(L.habitStreak(t, '2026-12-22'), 4);
+  t.doneOn['2026-12-22'] = 1;
+  assert.equal(L.habitStreak(t, '2026-12-22'), 5);
+  assert.equal(L.habitStreak(t, '2026-12-24'), 0);           // missed the 23rd
+  const wk = T({ title: 'Piano', date: '2026-12-01', repeat: { f: 'week', n: 1 }, doneOn: { '2026-12-08': 1, '2026-12-15': 1 } });
+  assert.equal(L.habitStreak(wk, '2026-12-22'), 2);           // only real occurrences count
+  assert.equal(L.habitStreak(T({ title: 'one-off', done: true }), '2026-12-22'), 0);
+});
+
+test('spreadDay moves only low/normal, untimed, one-off tasks to lighter days', () => {
+  const k = '2026-12-23', ts = [];
+  for (let i = 0; i < 4; i++) ts.push(T({ title: 'low ' + i, date: k, prio: 0 }));
+  ts.push(T({ title: 'high', date: k, prio: 2 }), T({ title: 'timed', date: k, time: '09:00', prio: 0 }),
+    T({ title: 'pinned', date: k, prio: 0, pin: true }), T({ title: 'normal', date: k, prio: 1 }));
+  for (let i = 0; i < 5; i++) ts.push(T({ title: 'full ' + i, date: '2026-12-24' }));
+  const moves = L.spreadDay(ts, k, 5);
+  assert.equal(moves.length, 3);                               // 8 open -> 5
+  assert.ok(moves.every(([t]) => !t.time && !t.pin && t.prio < 2));
+  assert.ok(moves.every(([, d]) => d > '2026-12-24'));         // the full day is skipped
+  assert.equal(new Set(moves.map(([, d]) => d)).size, 3);      // spread over different days
+  assert.deepEqual(L.spreadDay(ts.slice(0, 3), k, 5), []);
+});
+
+test('insights: overdue, busy tomorrow, habit at risk, best hours', () => {
+  const now = at('2026-12-22', '08:00'), done = [];
+  for (let i = 0; i < 20; i++) done.push(T({ title: 'd' + i, date: '2026-12-10', done: true, doneAt: at('2026-12-10', i < 14 ? '19:30' : '08:00') }));
+  const store = { settings: {}, tasks: [
+    T({ title: 'late one', date: '2026-12-20' }),
+    T({ title: 'Gym', date: '2026-12-01', repeat: { f: 'day', n: 1 }, doneOn: { '2026-12-19': 1, '2026-12-20': 1, '2026-12-21': 1 } }),
+    ...Array.from({ length: 7 }, (_, i) => T({ title: 'tm' + i, date: '2026-12-23', prio: 0 })),
+    ...done] };
+  const ins = L.insights(store, now), by = Object.fromEntries(ins.map(x => [x.type, x]));
+  assert.equal(by.late.n, 1);
+  assert.equal(by.busy.n, 8);                                   // 7 one-offs + the daily Gym
+  assert.ok(by.busy.move >= 1);
+  assert.equal(by.habit.title, 'Gym'); assert.equal(by.habit.n, 3);
+  assert.deepEqual([by.best.from, by.best.to], [17, 20]);
+  assert.deepEqual(L.insights({ settings: {}, tasks: [] }, now), []);
+});
+
+/* ---------- work hours (the user's real week: Mon-Fri 7:30-11:30 + 13:30-17:30, Sat 7:30-11:30) ---------- */
+const W = o => Object.assign({}, L.DEFAULT_SETTINGS, { work: true, workSched: L.DEF_SCHED(), workLog: {} }, o);
+const H = 3600000, M = 60000;
+
+test('default schedule is Mon-Fri morning + afternoon, Saturday morning, Sunday off', () => {
+  const s = W();
+  assert.equal(L.workPeriods(s, '2026-12-22').length, 2);       // Tuesday
+  assert.equal(L.workPeriods(s, '2026-12-26').length, 1);       // Saturday
+  assert.equal(L.workPeriods(s, '2026-12-27').length, 0);       // Sunday
+  assert.equal(L.workState(Object.assign({}, s, { work: false }), at('2026-12-22')), null);
+});
+
+test('countdowns through a weekday: start, lunch break, back to work, leave, next day', () => {
+  const s = W(), st = t => L.workState(s, at('2026-12-22', t));
+  let w = st('07:00'); assert.equal(w.phase, 'before'); assert.equal(w.left, 30 * M);
+  w = st('10:00'); assert.equal(w.phase, 'work'); assert.equal(w.last, false); assert.equal(w.left, 90 * M);
+  assert.equal(w.dayLeft, 90 * M + 4 * H); assert.ok(Math.abs(w.pct - 2.5 / 4) < 1e-9);
+  w = st('12:00'); assert.equal(w.phase, 'break'); assert.equal(w.left, 90 * M); assert.equal(w.worked, 4 * H);
+  w = st('16:00'); assert.equal(w.phase, 'work'); assert.equal(w.last, true); assert.equal(w.left, 90 * M);
+  w = st('18:00'); assert.equal(w.phase, 'next'); assert.equal(w.p.k, '2026-12-23'); assert.equal(w.left, 13.5 * H); assert.equal(w.worked, 8 * H);
+});
+
+test('Saturday ends at 11:30; Sunday counts down to Monday 7:30', () => {
+  const s = W();
+  let w = L.workState(s, at('2026-12-26', '09:00'));
+  assert.equal(w.phase, 'work'); assert.equal(w.last, true); assert.equal(w.left, 150 * M);
+  w = L.workState(s, at('2026-12-26', '12:00'));
+  assert.equal(w.phase, 'next'); assert.equal(w.p.k, '2026-12-28');
+  w = L.workState(s, at('2026-12-27', '20:00'));
+  assert.equal(w.phase, 'next'); assert.equal(w.left, 11.5 * H);
+});
+
+test('Start now late keeps the full period; Leave early starts the break countdown', () => {
+  const s = W({ workLog: { '2026-12-22': { 0: { in: at('2026-12-22', '07:45') } } } });
+  let w = L.workState(s, at('2026-12-22', '11:40'));
+  assert.equal(w.phase, 'work'); assert.equal(w.p.re, at('2026-12-22', '11:45')); assert.equal(w.left, 5 * M);
+  w = L.workState(s, at('2026-12-22', '11:50'));
+  assert.equal(w.phase, 'over'); assert.equal(w.over, 5 * M);
+  s.workLog['2026-12-22'][0].out = at('2026-12-22', '11:50');
+  w = L.workState(s, at('2026-12-22', '12:00'));
+  assert.equal(w.phase, 'break'); assert.equal(w.p.i, 1); assert.equal(w.left, 90 * M);
+  s.workLog['2026-12-22'][1] = { in: at('2026-12-22', '13:20') };   // back early
+  w = L.workState(s, at('2026-12-22', '13:25'));
+  assert.equal(w.phase, 'work'); assert.equal(w.p.re, at('2026-12-22', '17:20'));
+});
+
+test('work reminders: 10 min before each start, at each break and at leaving; none after Leave', () => {
+  const s = W(), store = { tasks: [], settings: s }, txt = (kind, p) => ({ title: kind, text: String(p.i) });
+  const r = L.reminders(store, at('2026-12-22', '06:00'), () => '', null, txt).filter(x => x.occ === '2026-12-22');
+  assert.deepEqual(r.map(x => [x.title, x.at]), [
+    ['start', at('2026-12-22', '07:20')], ['break', at('2026-12-22', '11:30')],
+    ['back', at('2026-12-22', '13:20')], ['end', at('2026-12-22', '17:30')]]);
+  const sat = L.reminders(store, at('2026-12-26', '06:00'), () => '', null, txt).filter(x => x.occ === '2026-12-26');
+  assert.deepEqual(sat.map(x => x.title), ['start', 'end']);
+  s.workLog = { '2026-12-22': { 1: { in: at('2026-12-22', '13:40'), out: at('2026-12-22', '16:00') } } };
+  const r2 = L.reminders(store, at('2026-12-22', '13:00'), () => '', null, txt).filter(x => x.occ === '2026-12-22');
+  assert.deepEqual(r2, []);
+  s.workRemind = false;
+  assert.equal(L.reminders(store, at('2026-12-22', '06:00'), () => '', null, txt).filter(x => x.id === 'work').length, 0);
+});
+
+test('night shifts run past midnight', () => {
+  const s = W({ workSched: [[], [['22:00', '06:00']], [], [], [], [], []] });   // Monday night
+  const w = L.workState(s, at('2026-12-22', '02:00'));
+  assert.equal(w.phase, 'work'); assert.equal(w.p.k, '2026-12-21'); assert.equal(w.left, 4 * H);
+});
+
+test('workWeek adds this week\'s work time; 2.0.3 settings move to the weekly plan', () => {
+  const s = W({ weekStart: 1 });
+  assert.equal(L.workWeek(s, at('2026-12-22', '12:00')), 12 * H);   // Mon 8h + Tue morning 4h
+  const old = { workStart: '08:00', workEnd: '17:00', workDays: [1, 2, 3, 4, 5], workLog: { '2026-12-22': { in: 5, out: 9 } } };
+  const m = L.migrate({ tasks: [], settings: old }).settings;
+  assert.deepEqual(m.workSched[1], [['08:00', '17:00']]); assert.deepEqual(m.workSched[0], []);
+  assert.deepEqual(m.workLog['2026-12-22'], { 0: { in: 5, out: 9 } });
+  assert.equal(m.workStart, undefined);
+  assert.deepEqual(Object.keys(L.pruneWorkLog({ '2026-09-01': {}, '2026-12-01': {} }, '2026-12-22')), ['2026-12-01']);
+});

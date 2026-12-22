@@ -5,6 +5,15 @@ on the phone itself or on your PC. English and Khmer.
 
 **Download:** the APK is on the [Releases](../../releases/latest) page. It installs over older versions and keeps your tasks.
 
+**Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
+
+## Smart features (2.0.3)
+- **Work hours (2.0.4):** set your work times for each day, with a break between (for example Mon–Fri 7:30–11:30 and 13:30–17:30, Saturday 7:30–11:30). The top of the app always counts down: *Work starts in*, *Break in*, *Back to work in*, *Leave work in*, or *Next work starts in*. Tap *Start now* if you arrive late (your end time moves so you still work the full time) and *Break* / *Leave* when you go. Notifications come before work starts (10 min by default), at each break and when you can leave. Stats show your work time this week.
+- **Smart tips** on today's view: move overdue tasks to today, spread out a busy tomorrow, keep a habit streak, and the hours you usually get things done.
+- **Smart guessing** in quick add: the category you usually use for those words, and high priority for words like *urgent*, *exam*, *deadline* (or បន្ទាន់).
+- **Clash warning** when a new task is within 30 minutes of another one, and a 🔥 streak on repeating tasks.
+All of this works offline and learns only from your own tasks on the phone.
+
 ## What it does
 
 - **Countdown:** the next task (or the one you pin) counts down in days, hours, minutes and seconds, with a strip

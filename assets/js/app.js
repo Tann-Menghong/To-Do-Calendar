@@ -5,7 +5,7 @@ const L = window.TL, I = window.I18N, N = window.NATIVE, H = window.HOLIDAYS, t 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const VERSION = N.version();
-const REPO = 'Tann-Menghong/todo-calendar';
+const REPO = 'Tann-Menghong/To-Do-Calendar';
 const ACCENTS = { // light hot, light hot2, dark hot, dark hot2
   vermilion: ['#d63a22', '#b52d18', '#b8321d', '#922615'], ocean: ['#1f6fb2', '#185a91', '#1d5f99', '#144a78'],
   plum: ['#8e3b8f', '#73306f', '#7a3279', '#5e255d'], forest: ['#2e7d4f', '#246640', '#2a6e46', '#1d5232'],
@@ -50,6 +50,13 @@ function pill(ms) {
 }
 const whenText = i => I.fDate(i.k, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + I.fTime(i.t.time);
 const remText = (x, k) => (x.time ? t('remDue', { t: I.fTime(x.time) }) : t('allDay')) + ' · ' + I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' });
+const clock = ms => { const d = new Date(ms); return I.fTime(L.pad(d.getHours()) + ':' + L.pad(d.getMinutes())); };
+const workText = (kind, p, next) => ({
+  start: { title: t('wRemIn'), text: t('wRemInT', { t: clock(p.start) }) },
+  back: { title: t('wRemBack'), text: t('wRemBackT', { t: clock(p.start) }) },
+  break: { title: t('wRemBreak'), text: next ? t('wRemBreakT', { t: clock(next.start) }) : '' },
+  end: { title: t('wRemOut'), text: t('wRemOutT') }
+}[kind]);
 const sumText = list => ({ title: list.length === 1 ? t('sumTitle1') : t('sumTitle', { n: list.length }),
   text: list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ') });
 
@@ -66,7 +73,7 @@ function syncNative(now) {
 }
 function doSyncNative(now) {
   const today = L.todayKey(now);
-  once('rem', { items: L.reminders(store, now, remText, sumText).slice(0, 400),
+  once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400),
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
   const up = L.upcoming(store.tasks, now, 2).slice(0, 30).map(i => ({ title: i.t.title, at: i.due, when: whenText(i) }));
   once('cd', S.ongoing ? up : [], N.setCountdown);
@@ -122,6 +129,54 @@ function renderHero(now) {
   const todayN = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').length, lateN = L.lateList(store.tasks, now).length;
   const html = [todayN ? t('leftToday', { n: todayN }) : '', lateN ? t('overdueN', { n: lateN }) : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
   if ($('#h-sum').innerHTML !== html) $('#h-sum').innerHTML = html;
+  renderWork(now);
+}
+
+/* ---------- work hours ---------- */
+const dur = ms => { const m = Math.round(ms / 60000); return t('durHM', { h: Math.floor(m / 60), m: m % 60 }); };
+const hms = ms => {
+  const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), r = s % 86400;
+  return (d ? t('dShort', { n: d }) + ' ' : '') + I.num(Math.floor(r / 3600) + ':' + L.pad(Math.floor(r % 3600 / 60)) + ':' + L.pad(r % 60));
+};
+const span = p => clock(p.rs) + '–' + clock(p.re);
+function renderWork(now) {
+  const box = $('#work'), w = L.workState(S, now);
+  box.hidden = !w; ui.work = w; if (!w) return;
+  let lab = '', time = '', sub = '', pin = false, pout = false, pct = 0;
+  switch (w.phase) {
+    case 'work':
+      lab = w.last ? t('wLeaveIn') : t('wBreakIn'); time = hms(w.left); pct = w.pct; pout = true; pin = !w.p.in && now - w.p.start < 3600000;   // late arrival only
+      sub = (w.last ? t('wLeaveAt', { t: clock(w.p.re) }) : t('wUntil', { t: clock(w.p.re) }) + ' · ' + t('wBackAt', { t: clock(w.next.rs) }))
+        + (w.p.in ? ' · ' + t('wStarted', { t: clock(w.p.in) }) : '') + (w.last ? '' : ' · ' + t('wDayLeft', { d: dur(w.dayLeft) }));
+      break;
+    case 'over': lab = t('wOver'); time = '+' + hms(w.over); pct = 1; pout = true;
+      sub = w.next ? t('wCanBreak', { t: clock(w.next.rs) }) : t('wCanLeave'); break;
+    case 'break': lab = t('wBack'); time = hms(w.left); pin = true; sub = t('wBackAt', { t: span(w.p) }); break;
+    case 'before': lab = t('wBefore'); time = hms(w.left); pin = true;
+      sub = L.workPeriods(S, w.p.k).map(span).join(', '); break;
+    case 'next': lab = t('wNext'); time = hms(w.left);
+      sub = I.fDate(w.p.k, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + clock(w.p.start) + (w.worked > 60000 ? ' · ' + t('wWorkedToday', { d: dur(w.worked) }) : ''); break;
+  }
+  box.classList.toggle('over', w.phase === 'over');
+  $('#w-lab').textContent = '💼 ' + lab; $('#w-time').textContent = time; $('#w-sub').textContent = sub;
+  $('#w-bar').style.width = Math.round(pct * 100) + '%'; box.querySelector('.wbar').hidden = !pct;
+  const bi = $('#w-in'), bo = $('#w-out');
+  bi.hidden = !pin; bo.hidden = !pout;
+  bi.textContent = t('wStart'); bo.textContent = w.phase === 'work' && !w.last ? t('wBreakNow') : t('wLeave');
+}
+function workTap(out) {
+  const now = Date.now(), w = L.workState(S, now); if (!w || w.phase === 'next') return;
+  const working = w.phase === 'work' || w.phase === 'over';
+  if (out && !working) return;                                              // Leave/Break only while working
+  if (!out && (w.phase === 'over' || (w.phase === 'work' && (w.p.in || now - w.p.start >= 3600000)))) return;   // Start: before, break, or late
+  const p = w.p, log = S.workLog = L.pruneWorkLog(S.workLog, L.todayKey(now)), day = log[p.k] = Object.assign({}, log[p.k]);
+  if (!out) { day[p.i] = { in: now }; toast(t('wStartedT', { t: clock(now + p.len) })); }
+  else {
+    const before = JSON.stringify(log[p.k]);
+    day[p.i] = Object.assign({ in: p.rs }, day[p.i], { out: now });
+    toast(t('wLeftT', { d: dur(now - day[p.i].in) }), () => { S.workLog[p.k] = JSON.parse(before); persist(); renderHero(Date.now()); });
+  }
+  N.vibrate(20); persist(); renderHero(now);
 }
 
 /* ---------- calendar ---------- */
@@ -233,7 +288,7 @@ function rowHtml(i, now) {
   const x = i.t, ev = x.kind === 'event', late = L.isLate(i, now), c = catOf(x.cat);
   const missed = !i.done && !ev && x.repeat && i.due < now && !late;
   const meta = [ui.view === 'day' ? I.fTime(x.time) : I.fDate(i.k) + ' · ' + I.fTime(x.time)];
-  if (x.repeat) meta.push(I.repeatLabel(x.repeat));
+  if (x.repeat) { meta.push(I.repeatLabel(x.repeat)); const s = ev ? 0 : L.habitStreak(x, L.todayKey(now)); if (s >= 2) meta.push('🔥 ' + I.num(s)); }
   if (x.subs.length) meta.push(t('doneOf', { a: x.subs.filter(s => s.d).length, b: x.subs.length }));
   if (x.notes) meta.push(x.notes.split('\n')[0].slice(0, 60));
   return `<li class="row${i.done ? ' done' : ''} p${x.prio}" data-id="${esc(x.id)}" data-k="${i.k}" data-key="${esc(i.key)}">
@@ -256,8 +311,46 @@ function renderList() {
   $('#selb').setAttribute('aria-pressed', ui.select);
   $('#list').innerHTML = items.length ? items.map(i => rowHtml(i, now)).join('') :
     `<li class="empty">${esc($('#q').value.trim() ? t('noMatch') : t(EMPTY[ui.view]))}</li>`;
+  renderTips(now);
   renderBulk();
   tick(true);
+}
+
+/* ---------- smart tips (rule-based, offline) ---------- */
+const hh = h => I.fTime(L.pad(h) + ':00');
+function renderTips(now) {
+  const box = $('#tips'), today = L.todayKey(now);
+  const show = S.tips && ui.view === 'day' && ui.sel === today && S.tipsOff !== today && !ui.select && !$('#q').value.trim();
+  const ins = show ? L.insights(store, now) : [];
+  box.hidden = !ins.length; if (!ins.length) { box.innerHTML = ''; return; }
+  const line = x => {
+    switch (x.type) {
+      case 'late': return [t('tipLate', { n: x.n }), `<button class="btn sm" data-tip="late">${esc(t('toToday'))}</button>`];
+      case 'busy': return [t('tipBusy', { n: x.n, m: x.move }), `<button class="btn sm" data-tip="spread">${esc(t('spreadOut'))}</button>`];
+      case 'habit': return [t('tipHabit', { n: x.n, x: x.title }), `<button class="btn sm" data-tip="habit" data-id="${esc(x.id)}">${esc(t('complete'))}</button>`];
+      case 'best': return [t('tipBest', { a: hh(x.from), b: hh(x.to) }), ''];
+    }
+    return ['', ''];
+  };
+  box.innerHTML = `<div class="th"><b>✨ ${esc(t('tipsTitle'))}</b><button class="ib" data-tip="off" aria-label="${esc(t('hideToday'))}">✕</button></div>` +
+    ins.map(x => { const [txt, btn] = line(x); return `<p><span>${esc(txt)}</span>${btn}</p>`; }).join('');
+}
+function tipAction(b) {
+  const now = Date.now(), today = L.todayKey(now), before = snapshot();
+  switch (b.dataset.tip) {
+    case 'off': S.tipsOff = today; persist(); renderList(); return;
+    case 'late': {
+      const late = L.lateList(store.tasks, now).filter(i => !i.t.repeat && i.k < today);
+      for (const i of late) { i.t.date = today; i.t.snooze = {}; i.t.up = now; }
+      persist(); renderAll(); withUndo(t('movedN', { n: late.length }), before); return;
+    }
+    case 'spread': {
+      const moves = L.spreadDay(store.tasks, L.addDays(today, 1), 5);
+      for (const [x, d] of moves) { x.date = d; x.snooze = {}; x.up = now; }
+      persist(); renderAll(); withUndo(t('spreadDone', { n: moves.length }), before); return;
+    }
+    case 'habit': { const x = byId(b.dataset.id); if (x) toggle(mk(x, today)); return; }
+  }
 }
 function renderAll() { renderCal(); renderList(); renderHero(Date.now()); }
 
@@ -330,26 +423,40 @@ function quickPreview() {
   if (r.date) bits.push(I.fDate(r.date));
   if (r.time) bits.push(I.fTime(r.time));
   if (r.repeat) bits.push(I.repeatLabel(r.repeat));
+  const g = guesses(r);
   if (r.cat) bits.push('#' + catName(catOf(r.cat)));
   if (r.catName) bits.push('#' + r.catName);
-  if (r.prio === 2) bits.push(t('pHigh')); else if (r.prio === 0) bits.push(t('pLow'));
+  if (g.cat) bits.push('✨ #' + catName(catOf(g.cat)));
+  const p = r.prio ?? g.prio;
+  if (p === 2) bits.push((r.prio == null ? '✨ ' : '') + t('pHigh')); else if (p === 0) bits.push((r.prio == null ? '✨ ' : '') + t('pLow'));
   $('#qa-prev').innerHTML = bits.map(b => `<span>${esc(b)}</span>`).join('');
+}
+/* Smart guesses for what quick add did not say: category learned from your tasks, priority from words. */
+function guesses(r) {
+  if (!S.smartGuess) return { cat: '', prio: null };
+  return { cat: r.cat || r.catName ? '' : L.guessCat(store.tasks, r.title, store.cats), prio: r.prio == null ? L.guessPrio(r.title) : null };
+}
+function clashNote(x, k) {
+  const c = L.clashes(store.tasks, x, k);
+  return c.length ? ' · ' + t('clash', { x: c[0].title, time: I.fTime(c[0].time) }) : '';
 }
 function quickAdd(e) {
   e.preventDefault();
   if (!$('#qa-in').value.trim()) return openEdit(null, ui.sel);
   const r = quickParse();
-  let cat = r.cat || '';
+  const g = guesses(r);
+  let cat = r.cat || g.cat || '';
   if (r.catName) {
     const c = { id: L.uid(), name: r.catName, color: ['#2f6fde', '#d68a00', '#8b4fd6', '#d63a8a', '#1f8a8a'][store.cats.length % 5], up: Date.now() };
     store.cats.push(c); cat = c.id;
   }
   const date = r.date || (ui.view === 'day' ? ui.sel : L.todayKey());
-  store.tasks.push(newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? 1, cat }));
+  const x = newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? g.prio ?? 1, cat });
+  store.tasks.push(x);
   $('#qa-in').value = ''; quickPreview();
   if (ui.view === 'day') goTo(date);
   persist(); renderAll();
-  toast(t('added'));
+  toast(t('added') + clashNote(x, date));
 }
 
 /* ---------- sheets ---------- */
@@ -425,11 +532,13 @@ function saveEdit(e) {
     subs: ui.draft.subs.filter(s => s.t.trim()), notes: $('#e-notes').value.trim(), pin: $('#e-pin').checked, up: Date.now() };
   if (v.pin) store.tasks.forEach(x => { if (x.pin) { x.pin = false; x.up = Date.now(); } });
   const ex = ui.editing && byId(ui.editing);
+  let x = ex;
   if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; Object.assign(ex, v); }
-  else store.tasks.push(newTask(v));
+  else { x = newTask(v); store.tasks.push(x); }
   if (ui.view === 'day') goTo(date);
   closeSheet(); persist(); renderAll();
-  if (ex) withUndo(t('saved'), before); else toast(t('added'));
+  const cn = clashNote(x, date);
+  if (ex) withUndo(t('saved') + cn, before); else toast(t('added') + cn);
 }
 
 /* snooze, duplicate, share */
@@ -594,6 +703,7 @@ function openStats() {
   $('#p-stats').innerHTML = `<div class="ph"><h2>${esc(t('stats'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     <div class="big"><div><b class="num">${I.num(s.thisWeek)}</b><span>${esc(t('doneWeek'))}</span></div><div><b class="num">${I.num(s.streak)}</b><span>${esc(t('streak'))}</span></div>
     <div><b class="num">${I.num(s.onTime)}%</b><span>${esc(t('onTime'))}</span></div><div><b class="num">${I.num(s.focusWeek)}</b><span>${esc(t('focusWeek'))} (${esc(t('minutesW'))})</span></div></div>
+    ${S.work ? `<p class="note">💼 ${esc(t('workWeek', { d: dur(L.workWeek(S)) }))}</p>` : ''}
     <div class="sec"><h3>${esc(t('weeksTitle'))}</h3><div class="bars">${s.weeks.map(w => `<div class="bar"><span>${esc(I.fDate(w.start, { month: 'short', day: 'numeric' }))}</span><div><i style="width:${100 * w.n / max}%"></i></div><b class="num">${I.num(w.n)}</b></div>`).join('')}</div></div>
     ${cats.length ? `<div class="sec"><h3>${esc(t('byCat'))}</h3><div class="bars">${cats.map(([id, n]) => { const c = catOf(id); return `<div class="bar"><span>${esc(c ? catName(c) : t('noCat'))}</span><div><i style="width:${100 * n / cmax}%;${c ? 'background:' + esc(c.color) : ''}"></i></div><b class="num">${I.num(n)}</b></div>`; }).join('')}</div></div>` : ''}
     <p class="note">${esc(t('totalDone', { n: s.total }))}</p>`;
@@ -631,6 +741,7 @@ function renderSettings() {
     ${sw('khNum', t('khNum'))}
     ${sel('weekStart', t('weekStart'), [[0, t('sunday')], [1, t('monday')]])}
     ${sw('holidays', t('holidays'))}<p class="note">${esc(t('holNote'))}</p>
+    ${sw('tips', t('smartTips'))}${sw('smartGuess', t('smartGuess'))}<p class="note">${esc(t('smartNote'))}</p>
     ${sel('theme', t('theme'), [['system', t('tSystem')], ['light', t('tLight')], ['dark', t('tDark')]])}
     <div class="fl"><span>${esc(t('accent'))}</span><div class="sws">${Object.keys(ACCENTS).map(a => `<button data-accent="${a}" aria-pressed="${S.accent === a}" aria-label="${a}" style="background:${ACCENTS[a][0]}"></button>`).join('')}</div></div>
     ${sel('size', t('textSize'), [[90, 'A−'], [100, 'A'], [115, 'A+'], [130, 'A++']])}</div>`);
@@ -644,6 +755,13 @@ function renderSettings() {
     <p class="hint">${esc(t('off'))}: ${esc(t('timeHint').replace(/\.$/, ''))}</p>
     ${N.isApp ? sw('ongoing', t('ongoing')) + sw('badge', t('badge')) + `<p class="note">${esc(t('badgeNote'))}</p>
     <div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button><button class="btn sm" data-open="sound">${esc(t('soundRem'))}</button><button class="btn sm" data-open="alarmsound">${esc(t('soundAlarm'))}</button></div>` : ''}</div>`);
+  const sched = L.schedOf(S), wd = d => I.fDate(L.addDays('2026-12-20', d), { weekday: 'short' });
+  h.push(`<div class="sec"><h3>${esc(t('sWork'))}</h3>${sw('work', t('workOn'))}<p class="note">${esc(t('workNote'))}</p>
+    <div id="s-ws">${[0, 1, 2, 3, 4, 5, 6].map(i => (i + (S.weekStart | 0)) % 7).map(d => `<div class="wday"><b>${esc(wd(d))}</b><div class="wps">
+      ${(sched[d] || []).map((p, i) => `<span class="wp"><input type="time" data-wt="${d}:${i}:0" value="${esc(p[0])}" aria-label="${esc(t('wFrom'))}"><i>–</i><input type="time" data-wt="${d}:${i}:1" value="${esc(p[1])}" aria-label="${esc(t('wTo'))}"><button class="ib" data-wdel="${d}:${i}" aria-label="${esc(t('del'))}">${X}</button></span>`).join('') || `<span class="note">${esc(t('dayOff'))}</span>`}
+      <button class="btn sm" data-wadd="${d}">+ ${esc(t('addPeriod'))}</button></div></div>`).join('')}</div>
+    <div class="acts"><button class="btn sm" data-wcopy="1">${esc(t('copyWk', { d: wd(1) }))}</button></div>
+    ${N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? t('uMin', { n: m }) : t('remAt')])) : ''}</div>`);
   h.push(`<div class="sec"><h3>${esc(t('sCats'))}</h3>${store.cats.map(c => `<div class="catrow"><input type="color" value="${esc(c.color)}" data-cc="${esc(c.id)}" aria-label="${esc(t('accent'))}"><input data-cn="${esc(c.id)}" value="${esc(catName(c))}" maxlength="30" aria-label="${esc(t('catName'))}"><button data-cdel="${esc(c.id)}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('')}
     <button class="btn sm" data-act="addcat">${esc(t('addCat'))}</button></div>`);
   h.push(`<div class="sec"><h3>${esc(t('sAI'))}</h3>
@@ -672,7 +790,7 @@ function renderSettings() {
     ${sel('focusWork', t('focusWork'), [15, 20, 25, 30, 45, 50, 60].map(n => [n, mins(n)]))}${sel('focusBreak', t('focusBreak'), [3, 5, 10, 15].map(n => [n, mins(n)]))}</div>
     <div class="acts"><button class="btn sm" data-act="focus">${esc(t('start'))}</button></div></div>`);
   h.push(`<div class="sec"><h3>${esc(t('sAbout'))}</h3><p class="note">${esc(t('app'))} · ${esc(t('version', { v: VERSION }))}</p>
-    ${sw('updateCheck', t('autoUpd'))}<p class="note" id="s-upd"></p>
+    ${sw('updateCheck', t('autoUpd'))}${N.canInstall() ? sw('autoInstall', t('autoInst')) : ''}<p class="note" id="s-upd"></p><p class="note" id="s-updlog"></p>
     <div class="acts"><button class="btn sm" data-act="upd">${esc(t('checkUpd'))}</button><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div></div>`);
   $('#p-set').innerHTML = h.join('');
   loadPcModels();
@@ -690,23 +808,36 @@ async function loadPcModels() {
   }
   const out = $('#s-ping'); if (out && p.ok) out.textContent = t('connOk', { n: p.info.name || 'PC' });
 }
-function openSettings() { renderSettings(); openPanel('p-set'); }
-const SET_NUM = new Set(['weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
+function openSettings() { renderSettings(); openPanel('p-set'); showUpdLog(); }
+const SET_NUM = new Set(['workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
 $('#p-set').addEventListener('change', e => {
   const el = e.target, k = el.dataset.set;
   if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
   if (el.dataset.cc) { const c = catOf(el.dataset.cc); if (c) { c.color = el.value; c.up = Date.now(); persist(); renderList(); } return; }
   if (el.dataset.cn) { const c = catOf(el.dataset.cn); if (c && el.value.trim()) { if (S.lang === 'km') c.km = el.value.trim(); else c.name = el.value.trim(); c.up = Date.now(); persist(); renderList(); } return; }
+  if (el.dataset.wt) {
+    const [d, i, j] = el.dataset.wt.split(':').map(Number), sc = L.schedOf(S).map(x => (x || []).map(p => p.slice()));
+    if (sc[d] && sc[d][i] && L.validTime(el.value) && el.value) { sc[d][i][j] = el.value; S.workSched = sc; persist(); renderHero(Date.now()); }
+    return;
+  }
   if (!k) return;
   S[k] = el.type === 'checkbox' ? el.checked : SET_NUM.has(k) ? +el.value : el.value.trim();
   if (k === 'pcUrl' || k === 'pcKey') window.AI.ping(true);
   persist();
+  if (k.startsWith('work')) renderHero(Date.now());
   if (['lang', 'khNum', 'theme', 'size', 'weekStart', 'holidays'].includes(k)) { applyTheme(); applyText(); ui.heroKey = null; renderAll(); renderSettings(); }
 });
 $('#p-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.accent) { S.accent = b.dataset.accent; persist(); applyTheme(); renderSettings(); return; }
   if (b.dataset.rem) { const m = +b.dataset.rem; S.rems = S.rems.includes(m) ? S.rems.filter(x => x !== m) : [...S.rems, m].sort((a, c) => a - c); persist(); b.setAttribute('aria-pressed', S.rems.includes(m)); return; }
+  if (b.dataset.wadd || b.dataset.wdel || b.dataset.wcopy) {
+    const sc = L.schedOf(S).map(d => (d || []).map(p => p.slice()));          // copy: never change the defaults in place
+    if (b.dataset.wadd) { const d = sc[+b.dataset.wadd], last = d[d.length - 1]; d.push(last ? [last[1] < '13:00' ? '13:30' : last[1], '17:30'] : ['07:30', '11:30']); }
+    if (b.dataset.wdel) { const [d, i] = b.dataset.wdel.split(':').map(Number); sc[d].splice(i, 1); }
+    if (b.dataset.wcopy) for (const d of [2, 3, 4, 5]) sc[d] = sc[1].map(p => p.slice());
+    S.workSched = sc; persist(); renderSettings(); renderHero(Date.now()); return;
+  }
   if (b.dataset.open) { N.openSettings(b.dataset.open); return; }
   if (b.dataset.cdel) { store.cats = store.cats.filter(c => c.id !== b.dataset.cdel); if (ui.cat === b.dataset.cdel) ui.cat = ''; persist(); renderSettings(); renderList(); return; }
   const act = b.dataset.act; if (!act) return;
@@ -777,10 +908,46 @@ async function checkUpdate(manual) {
     const r = await N.checkUpdate(REPO);
     S.lastUpdateCheck = Date.now(); N.save(JSON.stringify(store));
     if (newer(r.tag, VERSION)) {
-      $('#upd-t').textContent = t('updAvail', { v: String(r.tag).replace(/^v/, '') }); $('#upd').hidden = false; $('#upd-go').onclick = () => N.openUrl(r.url || r.page);
-      if (out) out.textContent = t('updAvail', { v: String(r.tag).replace(/^v/, '') });
+      const v = String(r.tag).replace(/^v/, ''), go = $('#upd-go');
+      $('#upd-t').textContent = t('updAvail', { v }); $('#upd').hidden = false;
+      if (out) out.textContent = t('updAvail', { v });
+      const apk = /\.apk(\?|$)/i.test(r.url || '');
+      if (N.canInstall() && apk) {
+        go.textContent = t('update'); go.onclick = () => installUpdate(r, v);
+        if (!manual && S.autoInstall) installUpdate(r, v);
+      } else go.onclick = () => N.openUrl(r.url || r.page);
     } else if (out) out.textContent = t('upToDate');
   } catch (e) { if (manual && out) out.textContent = t('updFail'); }
+}
+
+/* Download and install inside the app. If the phone refuses the in-app install (some brands do),
+   the next try opens the file in the phone's own installer; the browser is the last resort. */
+async function installUpdate(r, v, mode) {
+  if (ui.updating) return;
+  ui.updating = true; ui.updWait = null;
+  const go = $('#upd-go'), tx = $('#upd-t'); go.disabled = true;
+  try {
+    const res = await N.installUpdate(r.url, r.api, mode || ui.updMode || 'auto',
+      p => { tx.textContent = p > 100 ? t('updConfirm') : t('updDl', { v, p: p < 0 ? '…' : p + '%' }); });
+    tx.textContent = res === 'opened' ? t('updOpened') : t('updDone');
+    go.textContent = t('update'); go.onclick = () => installUpdate(r, v, 'view');
+  } catch (e) {
+    const m = e.message || '';
+    if (m === 'permission') { tx.textContent = t('updPerm'); toast(t('updPerm')); ui.updWait = { r, v }; }
+    else {
+      ui.updMode = 'view';
+      if (m === 'cancelled') { tx.textContent = t('updCancelled'); go.textContent = t('update'); go.onclick = () => installUpdate(r, v, 'view'); }
+      else {
+        tx.textContent = t('updErr', { e: /^download/.test(m) ? t('updNet') + ' (' + m.replace(/^download: /, '') + ')' : m });
+        go.textContent = t('openBrowser'); go.onclick = () => N.openUrl(r.url || r.page);
+      }
+    }
+  } finally { ui.updating = false; go.disabled = false; showUpdLog(); }
+}
+function showUpdLog() {
+  const el = $('#s-updlog'), l = N.isApp && N.updateLog();
+  if (!el) return;
+  el.textContent = l && l.at ? t('updLast', { t: I.fDate(L.todayKey(l.at), { month: 'short', day: 'numeric' }) + ' ' + clock(l.at), s: l.step + (l.msg ? ': ' + l.msg : '') }) : '';
 }
 
 /* ---------- app lock ---------- */
@@ -875,6 +1042,9 @@ $('#cats').addEventListener('click', e => { const b = e.target.closest('button')
 $('#q').addEventListener('input', renderList);
 $('#sort').addEventListener('change', e => { S.sort = e.target.value; persist(); renderList(); });
 $('#selb').addEventListener('click', () => { ui.select = !ui.select; ui.picked.clear(); renderList(); });
+$('#w-in').addEventListener('click', () => workTap(false));
+$('#w-out').addEventListener('click', () => workTap(true));
+$('#tips').addEventListener('click', e => { const b = e.target.closest('[data-tip]'); if (b) tipAction(b); });
 $('#list').addEventListener('click', e => {
   if (suppressed()) return;
   const li = e.target.closest('li[data-id]'); if (!li) return;
@@ -968,6 +1138,8 @@ window.onAppResume = () => {
   applyInbox();
   if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
   ui.heroKey = null; renderAll(); syncNative();
+  // back from "Install unknown apps": carry on with the update by itself
+  if (ui.updWait && N.canInstallNow()) { const w = ui.updWait; ui.updWait = null; installUpdate(w.r, w.v); }
 };
 window.onIntent = what => {
   if (!store) return;
