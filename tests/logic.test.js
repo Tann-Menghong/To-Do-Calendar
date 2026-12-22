@@ -268,67 +268,80 @@ test('insights: overdue, busy tomorrow, habit at risk, best hours', () => {
   assert.deepEqual(L.insights({ settings: {}, tasks: [] }, now), []);
 });
 
-/* ---------- work hours ---------- */
-const W = o => Object.assign({}, L.DEFAULT_SETTINGS, { work: true, workStart: '08:00', workEnd: '17:00', workDays: [1, 2, 3, 4, 5], workLog: {} }, o);
-const H = 3600000;
+/* ---------- work hours (the user's real week: Mon-Fri 7:30-11:30 + 13:30-17:30, Sat 7:30-11:30) ---------- */
+const W = o => Object.assign({}, L.DEFAULT_SETTINGS, { work: true, workSched: L.DEF_SCHED(), workLog: {} }, o);
+const H = 3600000, M = 60000;
 
-test('workState follows the planned day: before, work with countdown, after, day off', () => {
-  const s = W();                                                // 2026-12-22 is a Tuesday
+test('default schedule is Mon-Fri morning + afternoon, Saturday morning, Sunday off', () => {
+  const s = W();
+  assert.equal(L.workPeriods(s, '2026-12-22').length, 2);       // Tuesday
+  assert.equal(L.workPeriods(s, '2026-12-26').length, 1);       // Saturday
+  assert.equal(L.workPeriods(s, '2026-12-27').length, 0);       // Sunday
   assert.equal(L.workState(Object.assign({}, s, { work: false }), at('2026-12-22')), null);
-  const b = L.workState(s, at('2026-12-22', '07:00'));
-  assert.equal(b.phase, 'before'); assert.equal(b.left, H);
-  const w = L.workState(s, at('2026-12-22', '14:00'));
-  assert.equal(w.phase, 'work'); assert.equal(w.left, 3 * H); assert.equal(w.len, 9 * H);
-  assert.ok(Math.abs(w.pct - 6 / 9) < 1e-9); assert.equal(w.clocked, false);
-  assert.equal(L.workState(s, at('2026-12-22', '17:00')).phase, 'after');
-  assert.equal(L.workState(s, at('2026-12-26', '10:00')).phase, 'off');   // Saturday
 });
 
-test('Start now moves the leave time so the full hours are worked; Leave ends the day', () => {
-  const late = at('2026-12-22', '08:30');
-  const s = W({ workLog: { '2026-12-22': { in: late } } });
-  const w = L.workState(s, at('2026-12-22', '17:00'));
-  assert.equal(w.phase, 'work'); assert.equal(w.end, at('2026-12-22', '17:30')); assert.equal(w.left, 30 * 60000);
-  const o = L.workState(s, at('2026-12-22', '18:00'));
-  assert.equal(o.phase, 'over'); assert.equal(o.over, 30 * 60000);
-  s.workLog['2026-12-22'].out = at('2026-12-22', '16:30');
-  const a = L.workState(s, at('2026-12-22', '18:00'));
-  assert.equal(a.phase, 'after'); assert.equal(a.worked, 8 * H); assert.equal(a.short, H);
-  // clocking in on a day off still counts
-  const sat = W({ workLog: { '2026-12-26': { in: at('2026-12-26', '10:00') } } });
-  assert.equal(L.workState(sat, at('2026-12-26', '11:00')).phase, 'work');
+test('countdowns through a weekday: start, lunch break, back to work, leave, next day', () => {
+  const s = W(), st = t => L.workState(s, at('2026-12-22', t));
+  let w = st('07:00'); assert.equal(w.phase, 'before'); assert.equal(w.left, 30 * M);
+  w = st('10:00'); assert.equal(w.phase, 'work'); assert.equal(w.last, false); assert.equal(w.left, 90 * M);
+  assert.equal(w.dayLeft, 90 * M + 4 * H); assert.ok(Math.abs(w.pct - 2.5 / 4) < 1e-9);
+  w = st('12:00'); assert.equal(w.phase, 'break'); assert.equal(w.left, 90 * M); assert.equal(w.worked, 4 * H);
+  w = st('16:00'); assert.equal(w.phase, 'work'); assert.equal(w.last, true); assert.equal(w.left, 90 * M);
+  w = st('18:00'); assert.equal(w.phase, 'next'); assert.equal(w.p.k, '2026-12-23'); assert.equal(w.left, 13.5 * H); assert.equal(w.worked, 8 * H);
+});
+
+test('Saturday ends at 11:30; Sunday counts down to Monday 7:30', () => {
+  const s = W();
+  let w = L.workState(s, at('2026-12-26', '09:00'));
+  assert.equal(w.phase, 'work'); assert.equal(w.last, true); assert.equal(w.left, 150 * M);
+  w = L.workState(s, at('2026-12-26', '12:00'));
+  assert.equal(w.phase, 'next'); assert.equal(w.p.k, '2026-12-28');
+  w = L.workState(s, at('2026-12-27', '20:00'));
+  assert.equal(w.phase, 'next'); assert.equal(w.left, 11.5 * H);
+});
+
+test('Start now late keeps the full period; Leave early starts the break countdown', () => {
+  const s = W({ workLog: { '2026-12-22': { 0: { in: at('2026-12-22', '07:45') } } } });
+  let w = L.workState(s, at('2026-12-22', '11:40'));
+  assert.equal(w.phase, 'work'); assert.equal(w.p.re, at('2026-12-22', '11:45')); assert.equal(w.left, 5 * M);
+  w = L.workState(s, at('2026-12-22', '11:50'));
+  assert.equal(w.phase, 'over'); assert.equal(w.over, 5 * M);
+  s.workLog['2026-12-22'][0].out = at('2026-12-22', '11:50');
+  w = L.workState(s, at('2026-12-22', '12:00'));
+  assert.equal(w.phase, 'break'); assert.equal(w.p.i, 1); assert.equal(w.left, 90 * M);
+  s.workLog['2026-12-22'][1] = { in: at('2026-12-22', '13:20') };   // back early
+  w = L.workState(s, at('2026-12-22', '13:25'));
+  assert.equal(w.phase, 'work'); assert.equal(w.p.re, at('2026-12-22', '17:20'));
+});
+
+test('work reminders: 10 min before each start, at each break and at leaving; none after Leave', () => {
+  const s = W(), store = { tasks: [], settings: s }, txt = (kind, p) => ({ title: kind, text: String(p.i) });
+  const r = L.reminders(store, at('2026-12-22', '06:00'), () => '', null, txt).filter(x => x.occ === '2026-12-22');
+  assert.deepEqual(r.map(x => [x.title, x.at]), [
+    ['start', at('2026-12-22', '07:20')], ['break', at('2026-12-22', '11:30')],
+    ['back', at('2026-12-22', '13:20')], ['end', at('2026-12-22', '17:30')]]);
+  const sat = L.reminders(store, at('2026-12-26', '06:00'), () => '', null, txt).filter(x => x.occ === '2026-12-26');
+  assert.deepEqual(sat.map(x => x.title), ['start', 'end']);
+  s.workLog = { '2026-12-22': { 1: { in: at('2026-12-22', '13:40'), out: at('2026-12-22', '16:00') } } };
+  const r2 = L.reminders(store, at('2026-12-22', '13:00'), () => '', null, txt).filter(x => x.occ === '2026-12-22');
+  assert.deepEqual(r2, []);
+  s.workRemind = false;
+  assert.equal(L.reminders(store, at('2026-12-22', '06:00'), () => '', null, txt).filter(x => x.id === 'work').length, 0);
 });
 
 test('night shifts run past midnight', () => {
-  const s = W({ workStart: '22:00', workEnd: '06:00' });
-  const sp = L.workSpan(s, '2026-12-22');
-  assert.equal(sp.len, 8 * H); assert.equal(sp.end, at('2026-12-23', '06:00'));
-  const w = L.workState(s, at('2026-12-23', '02:00'));          // Tuesday's shift, now Wednesday 2am
-  assert.equal(w.phase, 'work'); assert.equal(w.k, '2026-12-22'); assert.equal(w.left, 4 * H);
-  const c = W({ workStart: '22:00', workEnd: '06:00', workLog: { '2026-12-22': { in: at('2026-12-22', '22:15') } } });
-  const cw = L.workState(c, at('2026-12-23', '05:00'));
-  assert.equal(cw.clocked, true); assert.equal(cw.end, at('2026-12-23', '06:15'));
+  const s = W({ workSched: [[], [['22:00', '06:00']], [], [], [], [], []] });   // Monday night
+  const w = L.workState(s, at('2026-12-22', '02:00'));
+  assert.equal(w.phase, 'work'); assert.equal(w.p.k, '2026-12-21'); assert.equal(w.left, 4 * H);
 });
 
-test('work reminders: start and leave on work days, leave moved by Start now, none after Leave', () => {
-  const store = { tasks: [], settings: W({ workRemind: true }) }, txt = (w, k) => ({ title: w, text: k });
-  let r = L.reminders(store, at('2026-12-22', '07:00'), () => '', null, txt).filter(x => x.id === 'work');
-  assert.deepEqual(r.slice(0, 2).map(x => [x.title, x.at]), [['start', at('2026-12-22', '08:00')], ['end', at('2026-12-22', '17:00')]]);
-  assert.ok(!r.some(x => x.occ === '2026-12-26'));               // no Saturday
-  store.settings.workLog = { '2026-12-22': { in: at('2026-12-22', '08:40') } };
-  r = L.reminders(store, at('2026-12-22', '09:00'), () => '', null, txt).filter(x => x.occ === '2026-12-22');
-  assert.deepEqual(r.map(x => [x.title, x.at]), [['end', at('2026-12-22', '17:40')]]);
-  store.settings.workLog['2026-12-22'].out = at('2026-12-22', '12:00');
-  assert.equal(L.reminders(store, at('2026-12-22', '13:00'), () => '', null, txt).filter(x => x.occ === '2026-12-22').length, 0);
-  store.settings.workRemind = false;
-  assert.equal(L.reminders(store, at('2026-12-22', '07:00'), () => '', null, txt).filter(x => x.id === 'work').length, 0);
-});
-
-test('workWeek adds clocked time this week; old log entries are pruned', () => {
-  const s = W({ weekStart: 1, workLog: {
-    '2026-12-21': { in: at('2026-12-21', '08:00'), out: at('2026-12-21', '16:00') },
-    '2026-12-22': { in: at('2026-12-22', '08:00') },
-    '2026-12-14': { in: at('2026-12-14', '08:00'), out: at('2026-12-14', '17:00') } } });
-  assert.equal(L.workWeek(s, at('2026-12-22', '10:00')), 10 * H);
+test('workWeek adds this week\'s work time; 2.0.3 settings move to the weekly plan', () => {
+  const s = W({ weekStart: 1 });
+  assert.equal(L.workWeek(s, at('2026-12-22', '12:00')), 12 * H);   // Mon 8h + Tue morning 4h
+  const old = { workStart: '08:00', workEnd: '17:00', workDays: [1, 2, 3, 4, 5], workLog: { '2026-12-22': { in: 5, out: 9 } } };
+  const m = L.migrate({ tasks: [], settings: old }).settings;
+  assert.deepEqual(m.workSched[1], [['08:00', '17:00']]); assert.deepEqual(m.workSched[0], []);
+  assert.deepEqual(m.workLog['2026-12-22'], { 0: { in: 5, out: 9 } });
+  assert.equal(m.workStart, undefined);
   assert.deepEqual(Object.keys(L.pruneWorkLog({ '2026-09-01': {}, '2026-12-01': {} }, '2026-12-22')), ['2026-12-01']);
 });

@@ -26,7 +26,7 @@ const DEFAULT_SETTINGS = {
   focusWork: 25, focusBreak: 5,
   updateCheck: true, autoInstall: true, lastUpdateCheck: 0,
   tips: true, tipsOff: '', smartGuess: true,
-  work: false, workStart: '08:00', workEnd: '17:00', workDays: [1, 2, 3, 4, 5], workRemind: true, workLog: {},
+  work: false, workSched: DEF_SCHED(), workAhead: 10, workRemind: true, workLog: {},
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
@@ -63,7 +63,7 @@ function migrate(raw) {
     tasks: (Array.isArray(s.tasks) ? s.tasks : []).filter(t => t && t.title).map(normTask),
     cats: Array.isArray(s.cats) ? s.cats : DEFAULT_CATS.map(c => Object.assign({ up: 1 }, c)),
     focus: Array.isArray(s.focus) ? s.focus : [],
-    settings: Object.assign({}, DEFAULT_SETTINGS, s.settings || {})
+    settings: Object.assign({}, DEFAULT_SETTINGS, migrateWork(s.settings) || {})
   };
 }
 
@@ -154,46 +154,68 @@ function lateList(tasks, now) {
 }
 
 /* ---------- work hours ---------- */
-const isWorkDay = (s, k) => (s.workDays || []).includes(pk(k).getDay());
-/* Planned shift on day k; an end at or before the start means a night shift ending next day. */
-function workSpan(s, k) {
-  const start = hm(pk(k), s.workStart || '08:00').getTime();
-  let end = hm(pk(k), s.workEnd || '17:00').getTime();
-  if (end <= start) end = hm(pk(addDays(k, 1)), s.workEnd || '17:00').getTime();
-  return { start, end, len: end - start };
+/* workSched[day 0-6] = list of [start, end] periods, e.g. a morning and an afternoon with lunch between.
+   workLog[date][period index] = { in, out } when the user taps Start now / Leave. */
+function DEF_SCHED() { const wk = () => [['07:30', '11:30'], ['13:30', '17:30']]; return [[], wk(), wk(), wk(), wk(), wk(), [['07:30', '11:30']]]; }
+const schedOf = s => Array.isArray(s.workSched) && s.workSched.length === 7 ? s.workSched : DEF_SCHED();
+const isWorkDay = (s, k) => (schedOf(s)[pk(k).getDay()] || []).some(p => p && validTime(p[0]) && validTime(p[1]) && p[0] && p[1]);
+/* Periods of day k with real times: rs/re are the actual start/end after Start now (keeps the full length) or Leave. */
+function workPeriods(s, k) {
+  const log = (s.workLog || {})[k] || {};
+  return (schedOf(s)[pk(k).getDay()] || []).map((p, i) => {
+    if (!p || !validTime(p[0]) || !validTime(p[1]) || !p[0] || !p[1]) return null;
+    const start = hm(pk(k), p[0]).getTime();
+    let end = hm(pk(k), p[1]).getTime();
+    if (end <= start) end = hm(pk(addDays(k, 1)), p[1]).getTime();         // night shift
+    const len = end - start, e = log[i] || {};
+    return { k, i, start, end, len, in: e.in || 0, out: e.out || 0, rs: e.in || start, re: e.out || (e.in ? e.in + len : end) };
+  }).filter(Boolean).sort((a, b) => a.rs - b.rs);
 }
-/* Where the user is in the work day. Clocking in ("Start now") moves the leave time so the full
-   planned length is still worked; clocking out ends the day. Phases: off, before, work, over, after. */
+const GAP = 6 * 3600000;   // periods closer than this are one work day with a break between
+/* Phases: work (counting down to a break or to leaving), over (clocked in past the end), break and before
+   (counting down to start), next (counting down to the next work day). */
 function workState(s, now = Date.now()) {
   if (!s.work) return null;
-  const today = todayKey(now), log = s.workLog || {};
-  for (const k of [addDays(today, -1), today]) {
-    const e = log[k];
-    if (e && e.in && !e.out) {
-      const len = workSpan(s, k).len, end = e.in + len;
-      if (k !== today && now - end > 12 * 3600000) continue;   // forgotten clock-in from yesterday
-      return { phase: now < end ? 'work' : 'over', k, start: e.in, end, len, clocked: true,
-        left: Math.max(0, end - now), over: Math.max(0, now - end), pct: Math.min(1, (now - e.in) / len) };
-    }
+  const today = todayKey(now), midnight = pk(today).getTime();
+  const list = [...workPeriods(s, addDays(today, -1)).filter(p => p.re > midnight), ...workPeriods(s, today)];
+  const after = p => list.filter(q => q !== p && q.rs >= p.re && q.rs - p.re < GAP && !q.out);
+  const cur = list.find(p => !p.out && p.rs <= now && now < p.re);
+  if (cur) {
+    const later = after(cur), next = later[0] || null;
+    return { phase: 'work', p: cur, next, last: !next, left: cur.re - now, pct: (now - cur.rs) / (cur.re - cur.rs),
+      dayLeft: cur.re - now + later.reduce((n, q) => n + (q.re - q.rs), 0) };
   }
-  const y = addDays(today, -1), ys = workSpan(s, y);          // only a night shift reaches past midnight
-  if (isWorkDay(s, y) && !(log[y] && log[y].in) && ys.start <= now && now < ys.end)
-    return { phase: 'work', k: y, ...ys, clocked: false, left: ys.end - now, over: 0, pct: (now - ys.start) / ys.len };
-  const e = log[today], sp = workSpan(s, today);
-  if (e && e.in && e.out) return { phase: 'after', k: today, ...sp, start: e.in, end: e.out, clocked: true, worked: e.out - e.in, short: Math.max(0, sp.len - (e.out - e.in)) };
-  if (!isWorkDay(s, today)) return { phase: 'off', k: today, ...sp };
-  if (now < sp.start) return { phase: 'before', k: today, ...sp, clocked: false, left: sp.start - now };
-  if (now < sp.end) return { phase: 'work', k: today, ...sp, clocked: false, left: sp.end - now, over: 0, pct: (now - sp.start) / sp.len };
-  return { phase: 'after', k: today, ...sp, clocked: false, worked: sp.len, short: 0 };
+  const over = list.find(p => p.in && !p.out && now >= p.re && now - p.re < GAP);
+  if (over) return { phase: 'over', p: over, next: after(over)[0] || null, over: now - over.re, pct: 1 };
+  const worked = list.filter(p => p.k === today || p.re > midnight).reduce((n, p) => n + Math.max(0, Math.min(now, p.re) - p.rs), 0);
+  const nxt = list.find(p => !p.out && p.rs > now);
+  if (nxt) {
+    const brk = list.some(p => p.re <= now && nxt.rs - p.re < GAP);
+    return { phase: brk ? 'break' : 'before', p: nxt, left: nxt.rs - now, worked };
+  }
+  for (let i = 1; i <= 7; i++) {
+    const ps = workPeriods(s, addDays(today, i));
+    if (ps.length) return { phase: 'next', p: ps[0], left: ps[0].rs - now, worked };
+  }
+  return null;                                                         // no work days set
 }
-/* Clocked work time in the week that contains `now` (only days with Start/Leave taps). */
+/* Work time so far this week (scheduled periods, or the real times when Start now / Leave were tapped). */
 function workWeek(s, now = Date.now()) {
-  const today = todayKey(now), back = (new Date(now).getDay() - (s.weekStart | 0) + 7) % 7, w0 = addDays(today, -back);
+  const today = todayKey(now), back = (new Date(now).getDay() - (s.weekStart | 0) + 7) % 7;
   let ms = 0;
-  for (const [k, e] of Object.entries(s.workLog || {})) if (k >= w0 && k <= today && e.in) ms += (e.out || Math.min(now, e.in + workSpan(s, k).len)) - e.in;
+  for (let i = back; i >= 0; i--) for (const p of workPeriods(s, addDays(today, -i))) ms += Math.max(0, Math.min(now, p.re) - p.rs);
   return ms;
 }
 const pruneWorkLog = (log, today, keep = 62) => Object.fromEntries(Object.entries(log || {}).filter(([k]) => dayDiff(k, today) <= keep));
+/* 2.0.3 had one shift for all work days and a flat log; turn that into the weekly plan. */
+function migrateWork(st) {
+  if (!st || Array.isArray(st.workSched) || !st.workStart) return st;
+  const days = Array.isArray(st.workDays) ? st.workDays : [1, 2, 3, 4, 5];
+  st.workSched = [0, 1, 2, 3, 4, 5, 6].map(d => days.includes(d) ? [[st.workStart, st.workEnd || '17:00']] : []);
+  for (const [k, e] of Object.entries(st.workLog || {})) if (e && e.in) st.workLog[k] = { 0: { in: e.in, out: e.out || 0 } };
+  delete st.workStart; delete st.workEnd; delete st.workDays;
+  return st;
+}
 
 /* ---------- reminders handed to Android ---------- */
 function reminders(store, now, text, summary, workText) {
@@ -230,13 +252,15 @@ function reminders(store, now, text, summary, workText) {
     }
   }
   if (s.work && s.workRemind && workText) {
-    const log = s.workLog || {};
+    const ahead = Math.max(0, s.workAhead | 0) * 60000;
     for (let i = -1; i < 14; i++) {
-      const k = addDays(today, i), e = log[k];
-      if ((!isWorkDay(s, k) && !(e && e.in)) || (e && e.out)) continue;
-      const sp = workSpan(s, k), end = e && e.in ? e.in + sp.len : sp.end;
-      if (!(e && e.in) && sp.start > now) { const m = workText('start', k); out.push({ key: 'work@' + k + '#in', id: 'work', occ: k, title: m.title, text: m.text, abs: sp.start, at: sp.start, nag: 0, alarm: false, kind: 'summary' }); }
-      if (end > now) { const m = workText('end', k); out.push({ key: 'work@' + k + '#out', id: 'work', occ: k, title: m.title, text: m.text, abs: end, at: end, nag: 0, alarm: false, kind: 'summary' }); }
+      const k = addDays(today, i), ps = workPeriods(s, k);
+      ps.forEach((p, j) => {
+        const prev = ps[j - 1], next = ps[j + 1], first = !prev || p.rs - prev.re >= GAP, last = !next || next.rs - p.re >= GAP;
+        const at1 = p.start - ahead;
+        if (!p.in && !p.out && at1 > now) { const m = workText(first ? 'start' : 'back', p, next); out.push({ key: `work@${k}#${p.i}in`, id: 'work', occ: k, title: m.title, text: m.text, abs: at1, at: at1, nag: 0, alarm: false, kind: 'summary' }); }
+        if (!p.out && p.re > now) { const m = workText(last ? 'end' : 'break', p, next); out.push({ key: `work@${k}#${p.i}out`, id: 'work', occ: k, title: m.title, text: m.text, abs: p.re, at: p.re, nag: 0, alarm: false, kind: 'summary' }); }
+      });
     }
   }
   return out.sort((a, b) => a.at - b.at);
@@ -581,6 +605,6 @@ function csv(store, label) {
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
-  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, workSpan, workState, workWeek, pruneWorkLog };
+  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
