@@ -125,7 +125,7 @@ const D = {
   clash: ['clashes with "{x}" at {time}', 'ជាន់ម៉ោងជាមួយ «{x}» នៅម៉ោង {time}'],
   smartTips: ['Smart tips on today\'s view', 'គន្លឹះឆ្លាតវៃនៅលើទិដ្ឋភាពថ្ងៃនេះ'], smartGuess: ['Guess category and priority when adding', 'ទាយប្រភេទ និងអាទិភាព ពេលបន្ថែម'],
   smartNote: ['Works offline and learns only from your own tasks on this phone.', 'ដំណើរការដោយគ្មានអ៊ីនធឺណិត ហើយរៀនតែពីការងាររបស់អ្នកនៅលើទូរស័ព្ទនេះប៉ុណ្ណោះ។'], updErr: ['Update failed: {e}', 'ធ្វើបច្ចុប្បន្នភាពមិនបានសម្រេច៖ {e}'],
-  updPerm: ['Allow "Install unknown apps" for To-do Calendar, then come back: the update carries on by itself', 'សូមអនុញ្ញាត «ដំឡើងកម្មវិធីមិនស្គាល់» សម្រាប់ To-do Calendar រួចត្រឡប់មកវិញ៖ ការធ្វើបច្ចុប្បន្នភាពនឹងបន្តដោយខ្លួនឯង'],
+  updPerm: ['Allow "Install unknown apps" for To-do Calendar, then come back: the update carries on by itself', 'សូមអនុញ្ញាត «ដំឡើងកម្មវិធីមិនស្គាល់» សម្រាប់ To-do Calendar រួចត្រឡប់មកវិញ៖ ការធ្វើបច្ចុប្បន្នភាពនឹងបន្តដោយខ្លួនឯង'], updAvail: ['Version {v} is available', 'មានកំណែ {v} ហើយ'], download: ['Download', 'ទាញយក'],
   updFail: ["Couldn't check for updates", 'មិនអាចពិនិត្យរកកំណែថ្មីបានទេ'], projectPage: ['Project page on GitHub', 'ទំព័រគម្រោងលើ GitHub'],
   stats: ['Stats', 'ស្ថិតិ'], guide: ['Show the quick guide', 'បង្ហាញការណែនាំខ្លី'],
   doneWeek: ['Done this week', 'រួចសប្តាហ៍នេះ'], streak: ['Day streak', 'ថ្ងៃជាប់គ្នា'], onTime: ['On time', 'ទាន់ពេល'], focusWeek: ['Focus this week', 'ផ្តោតសប្តាហ៍នេះ'],
