@@ -16,7 +16,7 @@ const FLAG = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-lin
 const X = '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>';
 
 let store, S;
-const ui = { view: 'day', sel: L.todayKey(), month: null, cat: '', select: false, picked: new Set(), editing: null, occ: null,
+const ui = { page: 'today', view: 'day', sel: L.todayKey(), month: null, cat: '', select: false, picked: new Set(), editing: null, occ: null,
   draft: null, heroKey: null, heroDue: 0, lastTick: Date.now(), lastDay: L.todayKey(), awayAt: 0, panel: null, undo: null, suppress: 0, focus: null };
 
 const mk = (t, k) => ({ t, k, due: L.dueAt(t, k), done: L.isDone(t, k), key: t.id + '@' + k });
@@ -95,7 +95,7 @@ function applyTheme() {
   r.style.setProperty('--hot2', d ? ac[3] : ac[1]);
   r.style.setProperty('--fs', (S.size || 100) / 100);
   r.lang = S.lang === 'km' ? 'km' : 'en';
-  N.setBars(d ? ac[2] : ac[0], d ? '#17100e' : '#ffffff', !d);
+  N.setBars(d ? '#131011' : '#f6f4f1', d ? '#1d1816' : '#ffffff', !d);
 }
 function applyText() {
   I.S.lang = S.lang; I.S.khNum = S.khNum;
@@ -117,6 +117,7 @@ function renderHero(now) {
     $('#h-lab').textContent = h ? (h.t.pin ? t('pinned') : t('nextUp')) : t('nothingUp');
     $('#h-title').textContent = h ? h.t.title : t('allClear');
     $('#h-when').textContent = h ? whenText(h) : t('addHint');
+    $('#nu').classList.toggle('none', !h);
     const evs = L.upcoming(store.tasks, now, 1).filter(i => i.t.kind === 'event' && (!h || i.key !== h.key)).slice(0, 10);
     $('#evs').innerHTML = evs.map(i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><b class="num" data-due="${i.due}"></b><span>${esc(i.t.title)}</span></button>`).join('');
   }
@@ -127,8 +128,12 @@ function renderHero(now) {
   for (const b of $$('#evs b')) b.textContent = pill(+b.dataset.due - now);
   const today = L.todayKey(now);
   const todayN = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').length, lateN = L.lateList(store.tasks, now).length;
-  const html = [todayN ? t('leftToday', { n: todayN }) : '', lateN ? t('overdueN', { n: lateN }) : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  const html = (todayN ? `<span>${esc(t('leftToday', { n: todayN }))}</span>` : '') + (lateN ? `<span class="lt">${esc(t('overdueN', { n: lateN }))}</span>` : '');
   if ($('#h-sum').innerHTML !== html) $('#h-sum').innerHTML = html;
+  const dl = I.fDate(today, { weekday: 'long', month: 'long', day: 'numeric' });
+  if ($('#h-date').textContent !== dl) $('#h-date').textContent = dl;
+  const nl = $('#nav-late'), nt = lateN ? I.num(lateN) : '';
+  if (nl.textContent !== nt) { nl.textContent = nt; nl.hidden = !lateN; }
   renderWork(now);
 }
 
@@ -141,25 +146,34 @@ const hms = ms => {
 const span = p => clock(p.rs) + '–' + clock(p.re);
 function renderWork(now) {
   const box = $('#work'), w = L.workState(S, now);
-  box.hidden = !w; ui.work = w; if (!w) return;
-  let lab = '', time = '', sub = '', pin = false, pout = false, pct = 0;
+  box.hidden = !w; ui.work = w;
+  $('#w-setup').hidden = !!S.work || !!S.workHint;
+  if (!w) return;
+  let lab = t('wTodayLeft'), big = hms(w.dayLeft), state = '', sub = '', pin = false, pout = false, off = false;
+  const at = ms => ' · ' + clock(ms);
   switch (w.phase) {
     case 'work':
-      lab = w.last ? t('wLeaveIn') : t('wBreakIn'); time = hms(w.left); pct = w.pct; pout = true; pin = !w.p.in && now - w.p.start < 3600000;   // late arrival only
-      sub = (w.last ? t('wLeaveAt', { t: clock(w.p.re) }) : t('wUntil', { t: clock(w.p.re) }) + ' · ' + t('wBackAt', { t: clock(w.next.rs) }))
-        + (w.p.in ? ' · ' + t('wStarted', { t: clock(w.p.in) }) : '') + (w.last ? '' : ' · ' + t('wDayLeft', { d: dur(w.dayLeft) }));
-      break;
-    case 'over': lab = t('wOver'); time = '+' + hms(w.over); pct = 1; pout = true;
+      state = t('wsWork'); pout = true; pin = !w.p.in && now - w.p.start < 3600000;   // late arrival only
+      sub = (w.last ? t('wLeaveIn') : t('wBreakIn')) + ' ' + hms(w.left) + at(w.p.re); break;
+    case 'over':
+      state = t('wsOver'); lab = t('wOver'); big = '+' + hms(w.over); pout = true;
       sub = w.next ? t('wCanBreak', { t: clock(w.next.rs) }) : t('wCanLeave'); break;
-    case 'break': lab = t('wBack'); time = hms(w.left); pin = true; sub = t('wBackAt', { t: span(w.p) }); break;
-    case 'before': lab = t('wBefore'); time = hms(w.left); pin = true;
-      sub = L.workPeriods(S, w.p.k).map(span).join(', '); break;
-    case 'next': lab = t('wNext'); time = hms(w.left);
-      sub = I.fDate(w.p.k, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + clock(w.p.start) + (w.worked > 60000 ? ' · ' + t('wWorkedToday', { d: dur(w.worked) }) : ''); break;
+    case 'break': state = t('wsBreak'); pin = true; sub = t('wBack') + ' ' + hms(w.left) + at(w.p.rs); break;
+    case 'before': state = t('wsBefore'); pin = true; sub = t('wBefore') + ' ' + hms(w.left) + at(w.p.rs); break;
+    case 'next':
+      off = true; state = w.dayTotal ? t('wsDone') : t('dayOff'); lab = t('wNext'); big = hms(w.left);
+      sub = I.fDate(w.p.k, { weekday: 'short', month: 'short', day: 'numeric' }) + at(w.p.start) + (w.worked > 60000 ? ' · ' + t('wWorkedToday', { d: dur(w.worked) }) : ''); break;
   }
-  box.classList.toggle('over', w.phase === 'over');
-  $('#w-lab').textContent = '💼 ' + lab; $('#w-time').textContent = time; $('#w-sub').textContent = sub;
-  $('#w-bar').style.width = Math.round(pct * 100) + '%'; box.querySelector('.wbar').hidden = !pct;
+  box.classList.toggle('over', w.phase === 'over'); box.classList.toggle('off', off);
+  $('#w-lab').textContent = '💼 ' + lab; $('#w-state').textContent = state;
+  $('#w-time').textContent = big; $('#w-sub').textContent = sub;
+  const pct = w.phase === 'over' ? 1 : w.dayTotal ? 1 - w.dayLeft / w.dayTotal : 0;
+  $('#w-bar').style.width = Math.round(Math.min(1, Math.max(0, pct)) * 100) + '%'; box.querySelector('.wbar').hidden = off;
+  const steps = off ? '' : L.workPeriods(S, L.todayKey(now)).map(p => {
+    const done = p.out || now >= p.re, cur = !done && p.rs <= now;
+    return `<span class="${done ? 'done' : cur ? 'now' : ''}">${done ? '✓ ' : ''}${esc(span(p))}</span>`;
+  }).join('');
+  if ($('#w-steps').innerHTML !== steps) $('#w-steps').innerHTML = steps;
   const bi = $('#w-in'), bo = $('#w-out');
   bi.hidden = !pin; bo.hidden = !pout;
   bi.textContent = t('wStart'); bo.textContent = w.phase === 'work' && !w.last ? t('wBreakNow') : t('wLeave');
@@ -206,7 +220,7 @@ function renderCal() {
       const k = L.key(new Date(y, m, d)), list = map[k] || [], hn = hol(k);
       const tasks = list.filter(i => i.t.kind !== 'event'), deg = tasks.length ? Math.round(360 * tasks.filter(i => i.done).length / tasks.length) : 0;
       const lab = I.fDate(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? `, ${list.length}` : '') + (hn ? ', ' + hn : '');
-      h += `<button class="day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b style="--p:${deg}deg">${I.num(d)}</b><i>${dots(list)}</i></button>`;
+      h += `<button class="day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b${deg ? ` class="pr" style="--p:${deg}deg"` : ''}>${I.num(d)}</b><i>${dots(list)}</i></button>`;
     }
     box.innerHTML = h + '</div>';
   } else if (mode === 'week') {
@@ -257,6 +271,20 @@ function calNav(dir) {
   renderCal();
 }
 function goTo(k) { ui.sel = k; ui.month = firstOfMonth(k); }
+/* Three pages: Today (work + next up + today's tasks), Calendar (a day's tasks), Tasks (lists and filters). */
+const PAGE_T = { today: 'today', cal: 'pCal', tasks: 'pTasks' };
+function setPage(p, k) {
+  if (!PAGE_T[p]) p = 'today';
+  const was = ui.page; ui.page = p; document.body.dataset.page = p;
+  if (p === 'today') { ui.view = 'day'; goTo(L.todayKey()); }
+  else if (p === 'cal') { ui.view = 'day'; if (k) goTo(k); }
+  else if (ui.view === 'day') ui.view = 'up';
+  $('#pg-title').dataset.t = PAGE_T[p]; $('#pg-title').textContent = t(PAGE_T[p]);
+  $$('#nav button').forEach(b => { if (b.dataset.pg === p) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  if (ui.select) endSelect();
+  if (was !== p) window.scrollTo(0, 0);
+  renderAll();
+}
 
 /* ---------- list ---------- */
 const EMPTY = { day: 'eDay', up: 'eUp', late: 'eLate', all: 'eAll', done: 'eDone', events: 'eEvents' };
@@ -304,13 +332,13 @@ function renderList() {
   $('#tab-late').innerHTML = esc(t('tLate')) + (lateN ? `<em>${I.num(lateN)}</em>` : '');
   $('#cats').innerHTML = store.cats.length ? `<button data-c="" aria-pressed="${!ui.cat}">${esc(t('allCats'))}</button>` +
     store.cats.map(c => `<button data-c="${esc(c.id)}" aria-pressed="${ui.cat === c.id}"><i style="background:${esc(c.color)}"></i>${esc(catName(c))}</button>`).join('') : '';
-  $('#lh').textContent = ui.view === 'day' ? I.fDate(ui.sel, { weekday: 'long', month: 'long', day: 'numeric' }) :
+  $('#lh').textContent = ui.page === 'today' ? t('todayTasks') : ui.view === 'day' ? I.fDate(ui.sel, { weekday: 'long', month: 'long', day: 'numeric' }) :
     t({ up: 'tUp', late: 'tLate', all: 'tAll', done: 'tDone', events: 'tEvents' }[ui.view]);
   $('#hol').textContent = ui.view === 'day' ? hol(ui.sel) : '';
   $('#sort').value = S.sort;
   $('#selb').setAttribute('aria-pressed', ui.select);
   $('#list').innerHTML = items.length ? items.map(i => rowHtml(i, now)).join('') :
-    `<li class="empty">${esc($('#q').value.trim() ? t('noMatch') : t(EMPTY[ui.view]))}</li>`;
+    `<li class="empty">${esc($('#q').value.trim() ? t('noMatch') : t(ui.page === 'today' ? 'eToday' : EMPTY[ui.view]))}</li>`;
   renderTips(now);
   renderBulk();
   tick(true);
@@ -370,7 +398,7 @@ function tick(quiet) {
   focusTick(now);
 }
 function timesUp() {
-  const h = $('#hero'); h.classList.remove('boom'); void h.offsetWidth; h.classList.add('boom');
+  const h = $('#nu'); h.classList.remove('boom'); void h.offsetWidth; h.classList.add('boom');
   N.vibrate(700);
   toast(t('timesUp') + ': ' + $('#h-title').textContent);
   setTimeout(() => { ui.heroKey = null; renderAll(); }, 1200);
@@ -1067,6 +1095,9 @@ $('#calmode').addEventListener('click', e => { const b = e.target.closest('[data
 $('#prev').addEventListener('click', () => calNav(-1));
 $('#next').addEventListener('click', () => calNav(1));
 $('#todayb').addEventListener('click', () => { goTo(L.todayKey()); ui.view = 'day'; renderAll(); });
+$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) setPage(b.dataset.pg); });
+$('#w-on').addEventListener('click', () => { S.work = true; persist(); syncNative(); renderHero(Date.now()); toast(t('workOnT')); });
+$('#w-nohint').addEventListener('click', () => { S.workHint = 1; persist(); renderHero(Date.now()); });
 $('#calbody').addEventListener('click', e => {
   if (suppressed()) return;
   const chip = e.target.closest('.chip, .ag button');
@@ -1078,7 +1109,8 @@ $('#calbody').addEventListener('click', e => {
 });
 $('#h-main').addEventListener('click', () => {
   const h = heroItem(Date.now()); if (!h) return openEdit(null, L.todayKey());
-  goTo(h.k); ui.view = 'day'; renderAll(); $('#tasks').scrollIntoView({ behavior: 'smooth' });
+  if (h.k === L.todayKey()) { $('#lh').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  setPage('cal', h.k);
 });
 $('#evs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const x = byId(b.dataset.id); if (x) openEdit(x, b.dataset.k); });
 $('#b-set').addEventListener('click', openSettings);
@@ -1130,6 +1162,7 @@ window.onBack = () => {
   if (!$('#ob').hidden) { obDone(); return true; }
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (ui.select) { endSelect(); return true; }
+  if (ui.page !== 'today') { setPage('today'); return true; }
   return false;
 };
 window.onAppPause = () => { ui.awayAt = Date.now(); };
@@ -1144,7 +1177,7 @@ window.onAppResume = () => {
 window.onIntent = what => {
   if (!store) return;
   if (what === 'add') openEdit(null, L.todayKey());
-  else if (what === 'today') { goTo(L.todayKey()); ui.view = 'day'; closeSheet(); renderAll(); }
+  else if (what === 'today') { closeSheet(); setPage('today'); }
   else if (what === 'ai') { openPanel('p-ai'); window.AI.open(); }
   else if (what === 'settings') openSettings();
   else if (what === 'stats') openStats();
@@ -1166,14 +1199,14 @@ if ('IntersectionObserver' in window) {
   applyTheme(); applyText();
   applyInbox();
   window.AI.bind();
-  renderAll();
+  setPage('today');
   persist();
   if (S.lock && S.pinHash) showLock('unlock');
   else if (!S.onboarded) showOnboarding();
   setInterval(() => {
     tick();
     const k = L.todayKey();
-    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; renderAll(); syncNative(); }
+    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; if (ui.page === 'today') goTo(k); renderAll(); syncNative(); }
   }, 1000);
   setInterval(renderList, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); } });

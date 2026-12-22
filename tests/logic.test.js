@@ -345,3 +345,23 @@ test('workWeek adds this week\'s work time; 2.0.3 settings move to the weekly pl
   assert.equal(m.workStart, undefined);
   assert.deepEqual(Object.keys(L.pruneWorkLog({ '2026-09-01': {}, '2026-12-01': {} }, '2026-12-22')), ['2026-12-01']);
 });
+
+test('work left today counts all of today, without breaks, at every moment of a weekday', () => {
+  const s = W(), st = t => L.workState(s, at('2026-12-22', t));
+  let w = st('07:00'); assert.equal(w.dayLeft, 8 * H); assert.equal(w.dayTotal, 8 * H);           // not started: the full 8 h
+  w = st('10:00'); assert.equal(w.dayLeft, 5.5 * H); assert.equal(w.dayTotal, 8 * H);             // 1:30 of the morning + 4 h afternoon
+  w = st('12:00'); assert.equal(w.dayLeft, 4 * H);                                                // lunch: the clock waits at 4 h
+  w = st('13:00'); assert.equal(w.dayLeft, 4 * H);
+  w = st('16:00'); assert.equal(w.dayLeft, 1.5 * H);
+  w = st('18:00'); assert.equal(w.dayLeft, 0); assert.equal(w.worked, 8 * H);                     // done for today
+  w = L.workState(s, at('2026-12-26', '09:00')); assert.equal(w.dayLeft, 150 * M); assert.equal(w.dayTotal, 4 * H);   // Saturday
+});
+
+test('work left today follows a late start and an early leave', () => {
+  const s = W({ workLog: { '2026-12-22': { 0: { in: at('2026-12-22', '08:00') } } } });
+  let w = L.workState(s, at('2026-12-22', '10:00'));                     // came at 8:00: morning runs to 12:00
+  assert.equal(w.left, 2 * H); assert.equal(w.dayLeft, 6 * H);
+  const e = W({ workLog: { '2026-12-22': { 0: { in: at('2026-12-22', '07:30'), out: at('2026-12-22', '11:00') } } } });
+  w = L.workState(e, at('2026-12-22', '12:00'));                         // left the morning at 11:00
+  assert.equal(w.phase, 'break'); assert.equal(w.dayLeft, 4 * H); assert.equal(w.worked, 3.5 * H);
+});

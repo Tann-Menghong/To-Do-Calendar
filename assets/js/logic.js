@@ -179,23 +179,30 @@ function workState(s, now = Date.now()) {
   const today = todayKey(now), midnight = pk(today).getTime();
   const list = [...workPeriods(s, addDays(today, -1)).filter(p => p.re > midnight), ...workPeriods(s, today)];
   const after = p => list.filter(q => q !== p && q.rs >= p.re && q.rs - p.re < GAP && !q.out);
+  const len = q => q.re - q.rs;
+  // dayTotal: all of today's work; dayLeft: work still to do today, breaks not counted (it only runs while working)
+  const day = list.filter(p => p.k === today || p.re > midnight);
+  const dayTotal = day.reduce((n, p) => n + len(p), 0);
   const cur = list.find(p => !p.out && p.rs <= now && now < p.re);
   if (cur) {
-    const later = after(cur), next = later[0] || null;
-    return { phase: 'work', p: cur, next, last: !next, left: cur.re - now, pct: (now - cur.rs) / (cur.re - cur.rs),
-      dayLeft: cur.re - now + later.reduce((n, q) => n + (q.re - q.rs), 0) };
+    const later = after(cur), next = later[0] || null, dayLeft = cur.re - now + later.reduce((n, q) => n + len(q), 0);
+    return { phase: 'work', p: cur, next, last: !next, left: cur.re - now, pct: (now - cur.rs) / len(cur),
+      dayLeft, dayTotal: Math.max(dayTotal, dayLeft) };
   }
   const over = list.find(p => p.in && !p.out && now >= p.re && now - p.re < GAP);
-  if (over) return { phase: 'over', p: over, next: after(over)[0] || null, over: now - over.re, pct: 1 };
-  const worked = list.filter(p => p.k === today || p.re > midnight).reduce((n, p) => n + Math.max(0, Math.min(now, p.re) - p.rs), 0);
+  if (over) {
+    const later = after(over);
+    return { phase: 'over', p: over, next: later[0] || null, over: now - over.re, pct: 1, dayLeft: later.reduce((n, q) => n + len(q), 0), dayTotal };
+  }
+  const worked = day.reduce((n, p) => n + Math.max(0, Math.min(now, p.out || p.re) - p.rs), 0);
   const nxt = list.find(p => !p.out && p.rs > now);
   if (nxt) {
-    const brk = list.some(p => p.re <= now && nxt.rs - p.re < GAP);
-    return { phase: brk ? 'break' : 'before', p: nxt, left: nxt.rs - now, worked };
+    const brk = list.some(p => p.re <= now && nxt.rs - p.re < GAP), dayLeft = len(nxt) + after(nxt).reduce((n, q) => n + len(q), 0);
+    return { phase: brk ? 'break' : 'before', p: nxt, left: nxt.rs - now, worked, dayLeft, dayTotal: Math.max(dayTotal, dayLeft + worked) };
   }
   for (let i = 1; i <= 7; i++) {
     const ps = workPeriods(s, addDays(today, i));
-    if (ps.length) return { phase: 'next', p: ps[0], left: ps[0].rs - now, worked };
+    if (ps.length) return { phase: 'next', p: ps[0], left: ps[0].rs - now, worked, dayLeft: 0, dayTotal };
   }
   return null;                                                         // no work days set
 }

@@ -132,7 +132,8 @@ final class Bridge {
                 a.getWindow().setNavigationBarColor(Color.parseColor(nav));
                 View d = a.getWindow().getDecorView();
                 int f = d.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-                if (lightNav) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                // light theme: the top bar and bottom bar are light, so both get dark icons
+                if (lightNav) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 d.setSystemUiVisibility(f);
             } catch (Exception ignored) { }
         });

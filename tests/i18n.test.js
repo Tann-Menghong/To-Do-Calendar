@@ -8,6 +8,8 @@ test('every t() label used by the app is defined in i18n.js', () => {
     .map(m => [m[1], [m[2], m[3]]]));
   const used = new Set();
   for (const f of ['app.js', 'native.js', 'ai.js']) for (const m of js(f).matchAll(/\bt\('([A-Za-z0-9_]+)'/g)) used.add(m[1]);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'assets', 'index.html'), 'utf8');
+  for (const m of html.matchAll(/data-t[pa]?="([A-Za-z0-9_]+)"/g)) used.add(m[1]);
   const missing = [...used].filter(k => !defined.has(k));
   assert.deepStrictEqual(missing, [], 'labels with no text: ' + missing.join(', '));
   const empty = [...defined].filter(([, v]) => v.some(s => s.length <= 2)).map(([k]) => k);
