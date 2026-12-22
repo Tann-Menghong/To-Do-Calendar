@@ -53,16 +53,21 @@ const remText = (x, k) => (x.time ? t('remDue', { t: I.fTime(x.time) }) : t('all
 const clock = ms => { const d = new Date(ms); return I.fTime(L.pad(d.getHours()) + ':' + L.pad(d.getMinutes())); };
 const workText = (kind, p, next) => ({
   start: { title: t('wRemIn'), text: t('wRemInT', { t: clock(p.start) }) },
+  go: { title: t('wRemGo'), text: t('wRemGoT', { t: clock(p.start), n: I.num(S.workTravel | 0) }) },
   back: { title: t('wRemBack'), text: t('wRemBackT', { t: clock(p.start) }) },
   break: { title: t('wRemBreak'), text: next ? t('wRemBreakT', { t: clock(next.start) }) : '' },
   end: { title: t('wRemOut'), text: t('wRemOutT') }
 }[kind]);
 /* Morning summary: that day's work hours (or why it is off), then its tasks. */
-const sumText = (list, k) => {
-  const ps = S.work && k ? L.workPeriods(S, k) : [], why = S.work && k ? L.offDay(S, k) : '';
-  const work = ps.length ? '💼 ' + ps.map(span).join(', ') : why ? '💼 ' + (why === 'off' ? t('dayOff') : why) : '';
-  return { title: list.length === 1 ? t('sumTitle1') : t('sumTitle', { n: list.length }),
-    text: [work, list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ')].filter(Boolean).join(' · ') };
+/* eve: the evening preview of day k (tomorrow), which also goes out when k has work but no tasks. */
+const sumText = (list, k, eve) => {
+  const ps = S.work && k ? L.workPeriods(S, k) : [], why = S.work && k ? L.offDay(S, k) : '', tr = L.travelMs(S);
+  const go = ps.length && tr ? ' (' + t('wGoAt', { t: clock(ps[0].rs - tr) }) + ')' : '';
+  const work = ps.length ? '💼 ' + ps.map(span).join(', ') + go : why ? '💼 ' + (why === 'off' ? t('dayOff') : why) : '';
+  const tasks = list.slice(0, 6).map(i => (i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title).join(', ');
+  const title = eve ? t('eveTitle', { d: I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' }) })
+    : list.length === 1 ? t('sumTitle1') : t('sumTitle', { n: list.length });
+  return { title, text: [work, tasks || (eve ? t('eveNone') : '')].filter(Boolean).join(' · ') };
 };
 
 /* ---------- native sync: reminders, countdown, widget, badge ---------- */
@@ -82,7 +87,7 @@ function doSyncNative(now) {
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
   const up = L.upcoming(store.tasks, now, 2).slice(0, 30).map(i => ({ title: i.t.title, at: i.due, when: whenText(i) }));
   if (S.work && S.workWidget !== false) {
-    const wt = { start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
+    const wt = { go: 'wmGo', start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
     const marks = L.workMarks(S, now, 2).map(m => ({ title: '💼 ' + t(wt[m.kind]), at: m.at,
       when: (m.k === today ? '' : I.fDate(m.k, { weekday: 'short' }) + ' · ') + clock(m.at) }));
     up.push(...marks); up.sort((a, b) => a.at - b.at); up.length = Math.min(up.length, 30);
@@ -176,11 +181,19 @@ function renderWork(now) {
       state = t('wsOver'); lab = t('wOver'); big = '+' + hms(w.over); pout = true;
       sub = w.next ? t('wCanBreak', { t: clock(w.next.rs) }) : t('wCanLeave'); break;
     case 'break': state = t('wsBreak'); pin = true; sub = t('wBack') + ' ' + hms(w.left) + at(w.p.rs); break;
-    case 'before': state = t('wsBefore'); pin = true; sub = t('wBefore') + ' ' + hms(w.left) + at(w.p.rs); break;
+    case 'before': {
+      const go = w.p.rs - L.travelMs(S);
+      state = t('wsBefore'); pin = true;
+      sub = go < w.p.rs && now < go ? t('wGoIn') + ' ' + hms(go - now) + at(go) + ' · ' + t('wStartsAt', { t: clock(w.p.rs) })
+        : t('wBefore') + ' ' + hms(w.left) + at(w.p.rs);
+      break;
+    }
     case 'next': {
       const why = L.offDay(S, L.todayKey(now));
       off = true; state = why && why !== 'off' ? why : w.dayTotal ? t('wsDone') : t('dayOff'); lab = t('wNext'); big = hms(w.left);
-      sub = I.fDate(w.p.k, { weekday: 'short', month: 'short', day: 'numeric' }) + at(w.p.start) + (w.worked > 60000 ? ' · ' + t('wWorkedToday', { d: dur(w.worked) }) : ''); break;
+      sub = I.fDate(w.p.k, { weekday: 'short', month: 'short', day: 'numeric' }) + at(w.p.start)
+        + (L.travelMs(S) ? ' · ' + t('wGoAt', { t: clock(w.p.rs - L.travelMs(S)) }) : '')
+        + (w.worked > 60000 ? ' · ' + t('wWorkedToday', { d: dur(w.worked) }) : ''); break;
     }
   }
   box.classList.toggle('over', w.phase === 'over'); box.classList.toggle('off', off);
@@ -574,8 +587,8 @@ function openEdit(x, k, kind) {
   $('#e-cat').innerHTML = `<option value="">${esc(t('noCat'))}</option>` + store.cats.map(c => `<option value="${esc(c.id)}">${esc(catName(c))}</option>`).join('');
   $('#e-cat').value = base.cat || '';
   $('#e-notes').value = base.notes || ''; $('#e-sub').value = '';
-  remChips(ui.draft.rems); dayChips(ui.draft.days); subsHtml(); repUi(); kindUi();
-  $('#e-del').hidden = $('#e-more').hidden = !x;
+  remChips(ui.draft.rems); dayChips(ui.draft.days); subsHtml(); repUi(); kindUi(); tplChips();
+  $('#e-del').hidden = !x; $$('#e-more [data-ex]').forEach(b => { b.hidden = !x; });
   openPanel('p-edit');
   if (!x) setTimeout(() => $('#e-title').focus(), 60);
 }
@@ -604,6 +617,54 @@ function saveEdit(e) {
   closeSheet(); persist(); renderAll();
   const cn = clashNote(x, date);
   if (ex) withUndo(t('saved') + cn, before); else toast(t('added') + cn);
+}
+
+/* Fill the open editor from a template or shared text; fields left out stay as they are. */
+function fillEdit(v) {
+  if (v.kind && v.kind !== ui.draft.kind) { ui.draft.kind = v.kind; kindUi(); }
+  if (v.title != null) $('#e-title').value = v.title;
+  if (v.date && L.validKey(v.date)) $('#e-date').value = v.date;
+  if (v.time != null) $('#e-time').value = v.time;
+  if ('repeat' in v) {
+    const r = v.repeat;
+    $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
+    $('#e-n').value = r && r.n > 1 ? r.n : 2; $('#e-unit').value = r ? (r.f === 'wkd' ? 'day' : r.f) : 'day';
+    if (r && r.days) { ui.draft.days = r.days.slice(); dayChips(ui.draft.days); }
+    repUi();
+  }
+  if (v.rems) { ui.draft.rems = v.rems.slice(); remChips(ui.draft.rems); }
+  if (v.nag != null) $('#e-nag').value = String(v.nag);
+  if (v.alarm != null) $('#e-alarm').checked = !!v.alarm;
+  if (v.prio != null) $('#e-prio').value = String(v.prio);
+  if (v.cat != null) $('#e-cat').value = store.cats.some(c => c.id === v.cat) ? v.cat : '';
+  if (v.subs) { ui.draft.subs = v.subs.map(s => ({ t: s.t, d: false })); subsHtml(); }
+  if (v.notes != null) $('#e-notes').value = v.notes;
+}
+/* templates: a saved task setup (title, time, repeat, reminders, category, checklist...) to start new tasks from */
+function tplChips() {
+  const box = $('#e-tpls'), list = S.tpl || [];
+  box.hidden = !!ui.editing || !list.length;
+  box.innerHTML = list.map(x => `<button type="button" data-tpl="${esc(x.id)}">📋 ${esc(x.title)}</button>`).join('');
+}
+function saveTpl() {
+  const title = $('#e-title').value.trim();
+  if (!title) { toast(t('noTitle')); $('#e-title').focus(); return; }
+  const r = readRepeat(); if (r) delete r.until;
+  const v = { id: L.uid(), title, kind: ui.draft.kind, time: $('#e-time').value, repeat: r, rems: ui.draft.rems.slice().sort((a, b) => a - b),
+    nag: +$('#e-nag').value, alarm: $('#e-alarm').checked, prio: +$('#e-prio').value, cat: $('#e-cat').value,
+    subs: ui.draft.subs.filter(s => s.t.trim()).map(s => ({ t: s.t.trim(), d: false })), notes: $('#e-notes').value.trim() };
+  S.tpl = [v, ...(S.tpl || []).filter(x => x.title.toLowerCase() !== title.toLowerCase())].slice(0, 20);
+  persist(); tplChips(); N.vibrate(15); toast(t('tplSaved', { t: title }));
+}
+/* Text shared from another app: a new task from its first line (dates and times understood), the rest in the notes. */
+function shareIn(text) {
+  text = String(text || '').trim(); if (!text || !store) return;
+  const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean), first = lines[0].slice(0, 300);
+  const q = L.parseQuick(first, Date.now(), store.cats);
+  closeSheet(); setPage('today');
+  openEdit(null, q.date || L.todayKey());
+  fillEdit({ title: (q.title || first).slice(0, 140), time: q.time || '', prio: q.prio, cat: q.cat || null,
+    repeat: q.repeat || null, notes: lines.length > 1 || first.length > 140 ? text.slice(0, 1000) : '' });
 }
 
 /* snooze, duplicate, share */
@@ -768,11 +829,31 @@ function openStats() {
   $('#p-stats').innerHTML = `<div class="ph"><h2>${esc(t('stats'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     <div class="big"><div><b class="num">${I.num(s.thisWeek)}</b><span>${esc(t('doneWeek'))}</span></div><div><b class="num">${I.num(s.streak)}</b><span>${esc(t('streak'))}</span></div>
     <div><b class="num">${I.num(s.onTime)}%</b><span>${esc(t('onTime'))}</span></div><div><b class="num">${I.num(s.focusWeek)}</b><span>${esc(t('focusWeek'))} (${esc(t('minutesW'))})</span></div></div>
-    ${S.work ? `<p class="note">💼 ${esc(t('workWeek', { d: dur(L.workWeek(S)) }))}</p>` : ''}
+    ${workReportHtml()}
     <div class="sec"><h3>${esc(t('weeksTitle'))}</h3><div class="bars">${s.weeks.map(w => `<div class="bar"><span>${esc(I.fDate(w.start, { month: 'short', day: 'numeric' }))}</span><div><i style="width:${100 * w.n / max}%"></i></div><b class="num">${I.num(w.n)}</b></div>`).join('')}</div></div>
     ${cats.length ? `<div class="sec"><h3>${esc(t('byCat'))}</h3><div class="bars">${cats.map(([id, n]) => { const c = catOf(id); return `<div class="bar"><span>${esc(c ? catName(c) : t('noCat'))}</span><div><i style="width:${100 * n / cmax}%;${c ? 'background:' + esc(c.color) : ''}"></i></div><b class="num">${I.num(n)}</b></div>`; }).join('')}</div></div>` : ''}
     <p class="note">${esc(t('totalDone', { n: s.total }))}</p>`;
   openPanel('p-stats');
+}
+
+function workReportHtml() {
+  if (!S.work) return '';
+  const now = Date.now(), today = L.todayKey(now), back = (new Date(now).getDay() - (S.weekStart | 0) + 7) % 7;
+  const ws = L.addDays(today, -back), wk = L.workReport(S, ws, L.addDays(ws, 6), now);
+  const ms = today.slice(0, 8) + '01', me = L.addDays(L.addDays(ms, 32).slice(0, 8) + '01', -1), mo = L.workReport(S, ms, me, now);
+  const max = Math.max(1, ...wk.list.map(d => Math.max(d.planned, d.worked)));
+  const rows = wk.list.map(d => {
+    const fut = d.k > today, v = fut && d.planned ? dur(d.planned) : d.planned || d.worked ? dur(d.worked) : '–';
+    const tip = d.off ? (d.off === 'off' ? t('dayOff') : d.off) : '';
+    return `<div class="bar${d.k === today ? ' cur' : ''}" title="${esc(tip)}"><span>${esc(I.fDate(d.k, { weekday: 'short', day: 'numeric' }))}${tip ? ' 🏖️' : ''}</span>
+      <div class="wk"><i class="plan" style="width:${100 * d.planned / max}%"></i><i style="width:${100 * d.worked / max}%"></i></div><b class="num${fut ? ' fut' : ''}">${esc(v)}</b></div>`;
+  }).join('');
+  return `<div class="sec"><h3>💼 ${esc(t('wrTitle'))}</h3>
+    <div class="big"><div><b class="num">${esc(dur(wk.worked))}</b><span>${esc(t('wrWeek', { d: dur(wk.planned) }))}</span></div>
+    <div><b class="num">${esc(dur(mo.worked))}</b><span>${esc(t('wrMonth', { n: I.num(mo.days) }))}</span></div>
+    <div><b class="num">${I.num(mo.late)}</b><span>${esc(t('wrLate'))}</span></div>
+    <div><b class="num">${esc(mo.over ? '+' + dur(mo.over) : dur(0))}</b><span>${esc(t('wrOver'))}</span></div></div>
+    <div class="bars wbars">${rows}</div><p class="note">${esc(t('wrNote'))}</p></div>`;
 }
 
 /* ---------- trash ---------- */
@@ -818,6 +899,8 @@ function renderSettings() {
     ${sel('snoozeMin', t('snoozeLen'), [5, 10, 15, 30].map(n => [n, mins(n)]))}
     <label><span>${esc(t('summaryT'))}</span><input type="time" data-set="summary" value="${esc(S.summary)}"></label>
     <p class="hint">${esc(t('sumHint'))}</p>
+    <label><span>${esc(t('eveT'))}</span><input type="time" data-set="evening" value="${esc(S.evening)}"></label>
+    <p class="hint">${esc(t('eveHint'))}</p>
     ${N.isApp ? sw('ongoing', t('ongoing')) + sw('badge', t('badge')) + `<p class="note">${esc(t('badgeNote'))}</p>
     <div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button><button class="btn sm" data-open="sound">${esc(t('soundRem'))}</button><button class="btn sm" data-open="alarmsound">${esc(t('soundAlarm'))}</button></div>` : ''}</div>`);
   const sched = L.schedOf(S), wd = d => I.fDate(L.addDays('2026-12-20', d), { weekday: 'short' });
@@ -829,10 +912,14 @@ function renderSettings() {
     ${sw('workHol', t('wHolOff'))}${nextHolNote()}
     <div class="fl"><span>${esc(t('wDaysOff'))}</span><div class="chips">${L.pruneDays(S.workOff, L.todayKey()).filter(k => k >= L.todayKey()).map(k => `<button data-woffdel="${k}" aria-label="${esc(t('del'))}">${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))} ✕</button>`).join('') || `<span class="note">${esc(t('wNoDaysOff'))}</span>`}</div></div>
     <label><span>${esc(t('wAddOff'))}</span><input type="date" id="s-woff" min="${L.todayKey()}"></label>
+    ${sel('workTravel', t('wTravel'), [0, 5, 10, 15, 20, 25, 30, 40, 45, 60, 90].map(m => [m, m ? mins(m) : t('off')]))}
+    <p class="hint">${esc(t('wTravelHint'))}</p>
     ${N.isApp ? sw('workWidget', t('wsWidget')) : ''}
     ${N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? t('uMin', { n: m }) : t('remAt')])) : ''}</div>`);
   h.push(`<div class="sec"><h3>${esc(t('sCats'))}</h3>${store.cats.map(c => `<div class="catrow"><input type="color" value="${esc(c.color)}" data-cc="${esc(c.id)}" aria-label="${esc(t('accent'))}"><input data-cn="${esc(c.id)}" value="${esc(catName(c))}" maxlength="30" aria-label="${esc(t('catName'))}"><button data-cdel="${esc(c.id)}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('')}
     <button class="btn sm" data-act="addcat">${esc(t('addCat'))}</button></div>`);
+  h.push(`<div class="sec"><h3>${esc(t('tpls'))}</h3><div class="chips">${(S.tpl || []).map(x => `<button data-tpldel="${esc(x.id)}" aria-label="${esc(t('del'))}">📋 ${esc(x.title)} ✕</button>`).join('') || `<span class="note">${esc(t('tplNone'))}</span>`}</div>
+    <p class="hint">${esc(t('tplNote'))}</p></div>`);
   h.push(`<div class="sec"><h3>${esc(t('sAI'))}</h3>
     ${sel('aiEngine', t('aiEngine'), [['auto', t('eAuto')], ['phone', t('ePhone')], ['pc', t('ePC')]])}
     ${N.isApp ? (ai ? `<div class="fl"><span>${esc(t('phoneModel'))}</span><span style="color:var(--ink);font-weight:400">${esc(ai.installed ? (ai.name || 'gemma3 1B') + ' · ' + t('installedSz', { s: (ai.size / 1048576).toFixed(0) + ' MB' }) : t('notInstalled'))}</span></div>
@@ -887,7 +974,7 @@ function nextHolNote() {
   return '';
 }
 function openSettings() { renderSettings(); openPanel('p-set'); showUpdLog(); }
-const SET_NUM = new Set(['workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
+const SET_NUM = new Set(['workTravel', 'workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
 $('#p-set').addEventListener('change', e => {
   const el = e.target, k = el.dataset.set;
   if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
@@ -914,6 +1001,7 @@ $('#p-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.accent) { S.accent = b.dataset.accent; persist(); applyTheme(); renderSettings(); return; }
   if (b.dataset.rem) { const m = +b.dataset.rem; S.rems = S.rems.includes(m) ? S.rems.filter(x => x !== m) : [...S.rems, m].sort((a, c) => a - c); persist(); b.setAttribute('aria-pressed', S.rems.includes(m)); return; }
+  if (b.dataset.tpldel) { S.tpl = (S.tpl || []).filter(x => x.id !== b.dataset.tpldel); persist(); renderSettings(); return; }
   if (b.dataset.woffdel) { S.workOff = (S.workOff || []).filter(k => k !== b.dataset.woffdel); persist(); renderSettings(); renderHero(Date.now()); return; }
   if (b.dataset.wadd || b.dataset.wdel || b.dataset.wcopy) {
     const sc = L.schedOf(S).map(d => (d || []).map(p => p.slice()));          // copy: never change the defaults in place
@@ -1202,6 +1290,8 @@ $('#e-aisteps').addEventListener('click', async () => {
   } catch (e) { toast(e.message === t('aiNone') ? e.message : t('aiErr', { e: e.message })); }
   b.disabled = false; b.textContent = t('aiSteps');
 });
+$('#e-savetpl').addEventListener('click', saveTpl);
+$('#e-tpls').addEventListener('click', e => { const b = e.target.closest('[data-tpl]'); if (!b) return; const x = (S.tpl || []).find(v => v.id === b.dataset.tpl); if (x) { fillEdit(x); N.vibrate(10); } });
 $('#e-del').addEventListener('click', () => { const x = byId(ui.editing); closeSheet(); if (x) trashTask(x); });
 $('#e-dup').addEventListener('click', duplicate);
 $('#e-share').addEventListener('click', shareTask);
@@ -1237,11 +1327,12 @@ window.onIntent = what => {
   else if (what === 'today') { closeSheet(); setPage('today'); }
   else if (what === 'ai') { openPanel('p-ai'); window.AI.open(); }
   else if (what === 'settings') openSettings();
+  else if (what === 'share') shareIn(N.takeShared());
   else if (what === 'stats') openStats();
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.theme === 'system') applyTheme(); });
 
-window.APP = { store: () => store, addTasks, toast, closeSheet, listen };
+window.APP = { store: () => store, addTasks, toast, closeSheet, listen, shareIn };
 
 new MutationObserver(() => { if (S) syncBars(); }).observe($('#lock'), { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(() => { if (S) syncBars(); }).observe($('#ob'), { attributes: true, attributeFilter: ['hidden'] });

@@ -21,6 +21,9 @@ public class MainActivity extends Activity {
     static final String ACTION_ADD = "app.todocalendar.ADD";
     static final String ACTION_TODAY = "app.todocalendar.TODAY";
     static final String ACTION_AI = "app.todocalendar.AI";
+    /* Text shared from another app (Share > To-do Calendar), kept until the page takes it. */
+    private static volatile String shared = null;
+    static String takeShared() { String s = shared; shared = null; return s == null ? "" : s; }
     static final int UNAVAILABLE = -99;
 
     private WebView web;
@@ -77,6 +80,14 @@ public class MainActivity extends Activity {
             case ACTION_ADD: return "add";
             case ACTION_TODAY: return "today";
             case ACTION_AI: return "ai";
+            case Intent.ACTION_SEND: {
+                CharSequence sub = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT), txt = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                String a = sub == null ? "" : sub.toString().trim(), b = txt == null ? "" : txt.toString().trim();
+                String all = a.isEmpty() ? b : b.isEmpty() || b.contains(a) ? (b.isEmpty() ? a : b) : a + "\n" + b;
+                if (all.isEmpty()) return null;
+                shared = all.length() > 4000 ? all.substring(0, 4000) : all;
+                return "share";
+            }
             default: return null;
         }
     }

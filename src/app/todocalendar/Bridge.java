@@ -61,6 +61,7 @@ final class Bridge {
     @JavascriptInterface public String load() { return prefs().getString("tasks", ""); }
     @JavascriptInterface public void save(String json) { prefs().edit().putString("tasks", json).commit(); }
     @JavascriptInterface public String takeInbox() { return ReminderReceiver.takeInbox(ctx); }
+    @JavascriptInterface public String takeShared() { return MainActivity.takeShared(); }
 
     /* ---------- reminders, countdown, widget, badge ---------- */
     @JavascriptInterface public void setReminders(String json) { ReminderReceiver.schedule(ctx, json); }

@@ -27,6 +27,7 @@ const DEFAULT_SETTINGS = {
   updateCheck: true, autoInstall: true, lastUpdateCheck: 0,
   tips: true, tipsOff: '', smartGuess: true,
   work: false, workSched: DEF_SCHED(), workAhead: 10, workRemind: true, workLog: {}, workHol: true, workOff: [], workOn: [], workWidget: true,
+  workTravel: 0, evening: '', tpl: [],
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
@@ -226,6 +227,8 @@ function workMarks(s, now = Date.now(), days = 2) {
     const prev = ps[j - 1], next = ps[j + 1];
     const joinedBefore = prev && p.rs >= prev.re && p.rs - prev.re < GAP, joinedAfter = next && next.rs >= p.re && next.rs - p.re < GAP;
     if (!p.in && p.rs > now) out.push({ at: p.rs, kind: joinedBefore ? 'back' : 'start', k: p.k });
+    const go = p.rs - travelMs(s);
+    if (!joinedBefore && !p.in && go < p.rs && go > now) out.push({ at: go, kind: 'go', k: p.k });
     if (!p.out && p.re > now) out.push({ at: p.re, kind: joinedAfter ? 'break' : 'leave', k: p.k });
   });
   return out.sort((a, b) => a.at - b.at);
@@ -236,6 +239,27 @@ function workWeek(s, now = Date.now()) {
   let ms = 0;
   for (let i = back; i >= 0; i--) for (const p of workPeriods(s, addDays(today, -i))) ms += Math.max(0, Math.min(now, p.re) - p.rs);
   return ms;
+}
+const travelMs = s => Math.max(0, Math.min(240, s.workTravel | 0)) * 60000;
+/* Work report for the days from..to (date keys, inclusive): time planned and worked, late starts (Start tapped more
+   than 5 minutes late) and overtime (worked longer than planned, after Leave), with one row per day. */
+function workReport(s, from, to, now = Date.now()) {
+  const r = { planned: 0, worked: 0, late: 0, over: 0, days: 0, list: [] };
+  if (!validKey(from) || !validKey(to)) return r;
+  for (let k = from, n = 0; k <= to && n < 62; k = addDays(k, 1), n++) {
+    const d = { k, planned: 0, worked: 0, late: 0, over: 0, off: offDay(s, k) };
+    for (const p of workPeriods(s, k)) {
+      d.planned += p.len;
+      if (p.rs > now) continue;
+      const w = Math.max(0, Math.min(now, p.re) - p.rs);
+      d.worked += w;
+      if (p.in && p.in - p.start > 5 * 60000) d.late++;
+      if (p.out && p.re <= now) d.over += Math.max(0, w - p.len);
+    }
+    r.planned += d.planned; r.worked += d.worked; r.late += d.late; r.over += d.over; if (d.worked > 0) r.days++;
+    r.list.push(d);
+  }
+  return r;
 }
 const pruneWorkLog = (log, today, keep = 62) => Object.fromEntries(Object.entries(log || {}).filter(([k]) => dayDiff(k, today) <= keep));
 /* 2.0.3 had one shift for all work days and a flat log; turn that into the weekly plan. */
@@ -282,14 +306,26 @@ function reminders(store, now, text, summary, workText) {
         local: `${k}T${s.summary}`, before: 0, at, nag: 0, alarm: false, kind: 'summary' });
     }
   }
+  if (s.evening && validTime(s.evening) && summary) {           // evening preview of the next day
+    for (let i = 0; i < 14; i++) {
+      const k = addDays(today, i), k1 = addDays(k, 1), at = hm(pk(k), s.evening).getTime();
+      if (at <= now) continue;
+      const list = instances(store.tasks, k1, k1).filter(x => !x.done).sort((a, b) => a.due - b.due);
+      const work = s.work && (workPeriods(s, k1).length || offDay(s, k1));
+      if (!list.length && !work) continue;
+      const m = summary(list, k1, true);
+      out.push({ key: 'evening@' + k, id: 'evening', occ: k1, title: m.title, text: m.text,
+        local: `${k}T${s.evening}`, before: 0, at, nag: 0, alarm: false, kind: 'summary' });
+    }
+  }
   if (s.work && s.workRemind && workText) {
     const ahead = Math.max(0, s.workAhead | 0) * 60000;
     for (let i = -1; i < 14; i++) {
       const k = addDays(today, i), ps = workPeriods(s, k);
       ps.forEach((p, j) => {
         const prev = ps[j - 1], next = ps[j + 1], first = !prev || p.rs - prev.re >= GAP, last = !next || next.rs - p.re >= GAP;
-        const at1 = p.start - ahead;
-        if (!p.in && !p.out && at1 > now) { const m = workText(first ? 'start' : 'back', p, next); out.push({ key: `work@${k}#${p.i}in`, id: 'work', occ: k, title: m.title, text: m.text, abs: at1, at: at1, nag: 0, alarm: false, kind: 'summary' }); }
+        const go = first ? travelMs(s) : 0, at1 = p.start - go - ahead;
+        if (!p.in && !p.out && at1 > now) { const m = workText(first ? (go ? 'go' : 'start') : 'back', p, next); out.push({ key: `work@${k}#${p.i}in`, id: 'work', occ: k, title: m.title, text: m.text, abs: at1, at: at1, nag: 0, alarm: false, kind: 'summary' }); }
         if (!p.out && p.re > now) { const m = workText(last ? 'end' : 'break', p, next); out.push({ key: `work@${k}#${p.i}out`, id: 'work', occ: k, title: m.title, text: m.text, abs: p.re, at: p.re, nag: 0, alarm: false, kind: 'summary' }); }
       });
     }
@@ -636,6 +672,6 @@ function csv(store, label) {
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
-  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks };
+  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
