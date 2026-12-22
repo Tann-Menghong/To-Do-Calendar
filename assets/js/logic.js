@@ -25,6 +25,8 @@ const DEFAULT_SETTINGS = {
   lock: false, pinHash: '', bio: true,
   focusWork: 25, focusBreak: 5,
   updateCheck: true, autoInstall: true, lastUpdateCheck: 0,
+  tips: true, tipsOff: '', smartGuess: true,
+  work: false, workStart: '08:00', workEnd: '17:00', workDays: [1, 2, 3, 4, 5], workRemind: true, workLog: {},
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
@@ -151,8 +153,50 @@ function lateList(tasks, now) {
   return out.sort((a, b) => a.due - b.due);
 }
 
+/* ---------- work hours ---------- */
+const isWorkDay = (s, k) => (s.workDays || []).includes(pk(k).getDay());
+/* Planned shift on day k; an end at or before the start means a night shift ending next day. */
+function workSpan(s, k) {
+  const start = hm(pk(k), s.workStart || '08:00').getTime();
+  let end = hm(pk(k), s.workEnd || '17:00').getTime();
+  if (end <= start) end = hm(pk(addDays(k, 1)), s.workEnd || '17:00').getTime();
+  return { start, end, len: end - start };
+}
+/* Where the user is in the work day. Clocking in ("Start now") moves the leave time so the full
+   planned length is still worked; clocking out ends the day. Phases: off, before, work, over, after. */
+function workState(s, now = Date.now()) {
+  if (!s.work) return null;
+  const today = todayKey(now), log = s.workLog || {};
+  for (const k of [addDays(today, -1), today]) {
+    const e = log[k];
+    if (e && e.in && !e.out) {
+      const len = workSpan(s, k).len, end = e.in + len;
+      if (k !== today && now - end > 12 * 3600000) continue;   // forgotten clock-in from yesterday
+      return { phase: now < end ? 'work' : 'over', k, start: e.in, end, len, clocked: true,
+        left: Math.max(0, end - now), over: Math.max(0, now - end), pct: Math.min(1, (now - e.in) / len) };
+    }
+  }
+  const y = addDays(today, -1), ys = workSpan(s, y);          // only a night shift reaches past midnight
+  if (isWorkDay(s, y) && !(log[y] && log[y].in) && ys.start <= now && now < ys.end)
+    return { phase: 'work', k: y, ...ys, clocked: false, left: ys.end - now, over: 0, pct: (now - ys.start) / ys.len };
+  const e = log[today], sp = workSpan(s, today);
+  if (e && e.in && e.out) return { phase: 'after', k: today, ...sp, start: e.in, end: e.out, clocked: true, worked: e.out - e.in, short: Math.max(0, sp.len - (e.out - e.in)) };
+  if (!isWorkDay(s, today)) return { phase: 'off', k: today, ...sp };
+  if (now < sp.start) return { phase: 'before', k: today, ...sp, clocked: false, left: sp.start - now };
+  if (now < sp.end) return { phase: 'work', k: today, ...sp, clocked: false, left: sp.end - now, over: 0, pct: (now - sp.start) / sp.len };
+  return { phase: 'after', k: today, ...sp, clocked: false, worked: sp.len, short: 0 };
+}
+/* Clocked work time in the week that contains `now` (only days with Start/Leave taps). */
+function workWeek(s, now = Date.now()) {
+  const today = todayKey(now), back = (new Date(now).getDay() - (s.weekStart | 0) + 7) % 7, w0 = addDays(today, -back);
+  let ms = 0;
+  for (const [k, e] of Object.entries(s.workLog || {})) if (k >= w0 && k <= today && e.in) ms += (e.out || Math.min(now, e.in + workSpan(s, k).len)) - e.in;
+  return ms;
+}
+const pruneWorkLog = (log, today, keep = 62) => Object.fromEntries(Object.entries(log || {}).filter(([k]) => dayDiff(k, today) <= keep));
+
 /* ---------- reminders handed to Android ---------- */
-function reminders(store, now, text, summary) {
+function reminders(store, now, text, summary, workText) {
   const s = store.settings, out = [], today = todayKey(now), horizon = addDays(today, 21);
   for (const t of store.tasks) {
     if (t.deleted) continue;
@@ -183,6 +227,16 @@ function reminders(store, now, text, summary) {
       const m = summary(list, k);
       out.push({ key: 'summary@' + k, id: 'summary', occ: k, title: m.title, text: m.text,
         local: `${k}T${s.summary}`, before: 0, at, nag: 0, alarm: false, kind: 'summary' });
+    }
+  }
+  if (s.work && s.workRemind && workText) {
+    const log = s.workLog || {};
+    for (let i = -1; i < 14; i++) {
+      const k = addDays(today, i), e = log[k];
+      if ((!isWorkDay(s, k) && !(e && e.in)) || (e && e.out)) continue;
+      const sp = workSpan(s, k), end = e && e.in ? e.in + sp.len : sp.end;
+      if (!(e && e.in) && sp.start > now) { const m = workText('start', k); out.push({ key: 'work@' + k + '#in', id: 'work', occ: k, title: m.title, text: m.text, abs: sp.start, at: sp.start, nag: 0, alarm: false, kind: 'summary' }); }
+      if (end > now) { const m = workText('end', k); out.push({ key: 'work@' + k + '#out', id: 'work', occ: k, title: m.title, text: m.text, abs: end, at: end, nag: 0, alarm: false, kind: 'summary' }); }
     }
   }
   return out.sort((a, b) => a.at - b.at);
@@ -404,6 +458,113 @@ function stats(store, now = Date.now()) {
   return { total: c.length, thisWeek: weeks[weeks.length - 1].n, weeks, streak, onTime, byCat, focusWeek };
 }
 
+/* ---------- smart helpers (offline, instant: no AI needed) ---------- */
+const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'about', 'this', 'that', 'some', 'have', 'get', 'go', 'to', 'do', 'my', 'a', 'an', 'at', 'on', 'in', 'of']);
+// Khmer vowel signs are marks (\p{M}): keep them inside words.
+const words = s => String(s || '').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(w => w.length >= 3 && !STOP.has(w));
+
+/* Category the user usually gives tasks with these words, or ''. Learns from the last 600 tasks. */
+function guessCat(tasks, title, cats = []) {
+  const ws = new Set(words(title)); if (!ws.size) return '';
+  const valid = new Set(cats.map(c => c.id)), seen = {}, total = {};
+  for (const t of tasks.slice(-600)) {
+    if (t.deleted || !t.cat || (valid.size && !valid.has(t.cat))) continue;
+    for (const w of new Set(words(t.title))) {
+      if (!ws.has(w)) continue;
+      total[w] = (total[w] || 0) + 1;
+      (seen[w] = seen[w] || {})[t.cat] = (seen[w][t.cat] || 0) + 1;
+    }
+  }
+  const score = {};
+  for (const w of Object.keys(total)) {
+    if (total[w] < 2) continue;                                   // one old task is not a habit yet
+    for (const [c, n] of Object.entries(seen[w])) if (n / total[w] >= 0.6) score[c] = (score[c] || 0) + n / total[w] * Math.min(total[w], 5);
+  }
+  let best = '', top = 0;
+  for (const [c, v] of Object.entries(score)) if (v > top) { best = c; top = v; }
+  return top >= 1.2 ? best : '';
+}
+
+const HIGH = /\b(urgent|asap|important|critical|deadline|exam|interview|emergency)\b|បន្ទាន់|សំខាន់|ប្រឡង/i;
+const LOW = /\b(maybe|someday|sometime|optional|if\s+time)\b|ប្រហែល/i;
+/* 2 = high, 0 = low, null = no hint. */
+const guessPrio = title => HIGH.test(title) ? 2 : LOW.test(title) ? 0 : null;
+
+/* Other open timed items on day k within `win` minutes of task t's time. */
+function clashes(tasks, t, k, win = 30) {
+  if (!t.time) return [];
+  const at = hm(pk(k), t.time).getTime(), out = [];
+  for (const x of tasks) {
+    if (x.deleted || x.id === t.id || !x.time || isDone(x, k) || !occursOn(x, k)) continue;
+    if (Math.abs(hm(pk(k), x.time).getTime() - at) < win * 60000) out.push(x);
+  }
+  return out.sort((a, b) => a.time.localeCompare(b.time));
+}
+
+/* How many times in a row a repeating task was done, counting back from today
+   (today only counts once it is done, so the streak is not "lost" in the morning). */
+function habitStreak(t, today, max = 400) {
+  if (!t.repeat || t.kind === 'event') return 0;
+  const from = addDays(today, -max), ks = occurrences(t, from < t.date ? t.date : from, today);
+  let n = 0;
+  for (let i = ks.length - 1; i >= 0; i--) {
+    if (isDone(t, ks[i])) n++;
+    else if (ks[i] === today) continue;
+    else break;
+  }
+  return n;
+}
+
+/* Open, movable (one-off, not pinned, no fixed time) tasks on day k, least important first. */
+function movable(tasks, k) {
+  return tasks.filter(t => !t.deleted && !t.repeat && !t.pin && t.kind !== 'event' && !t.time && !t.done && t.date === k)
+    .sort((a, b) => a.prio - b.prio || (a.up || 0) - (b.up || 0));
+}
+const load = (tasks, k) => instances(tasks, k, k).filter(i => !i.done && i.t.kind !== 'event').length;
+
+/* Move low-priority tasks off a busy day to the lightest of the next 6 days. Returns [[task, newDate]]. */
+function spreadDay(tasks, k, max = 5) {
+  const moves = [], extra = {}, n = load(tasks, k);
+  if (n <= max) return moves;
+  const days = [1, 2, 3, 4, 5, 6].map(i => addDays(k, i));
+  for (const t of movable(tasks, k).filter(t => t.prio < 2)) {
+    if (n - moves.length <= max) break;
+    const to = days.map(d => [d, load(tasks, d) + (extra[d] || 0)]).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0];
+    if (to[1] >= max) break;
+    extra[to[0]] = (extra[to[0]] || 0) + 1; moves.push([t, to[0]]);
+  }
+  return moves;
+}
+
+/* Hours of the day the user most often finishes tasks: [start, end) of the best 3-hour window, or null. */
+function bestHours(tasks, min = 15) {
+  const c = completions(tasks).filter(x => x.at); if (c.length < min) return null;
+  const h = new Array(24).fill(0);
+  for (const x of c) h[new Date(x.at).getHours()]++;
+  let best = 0, top = -1;
+  for (let i = 0; i < 24; i++) { const v = h[i] + h[(i + 1) % 24] + h[(i + 2) % 24]; if (v > top) { top = v; best = i; } }
+  return top / c.length >= 0.3 ? [best, (best + 3) % 24] : null;
+}
+
+/* Tips for today's view. Each: { type, ... } — the page turns them into text and buttons. */
+function insights(store, now = Date.now(), busyMax = 5) {
+  const tasks = store.tasks, today = todayKey(now), tm = addDays(today, 1), out = [];
+  const late = lateList(tasks, now).filter(i => !i.t.repeat && i.k < today);
+  if (late.length) out.push({ type: 'late', n: late.length });
+  const tmLoad = load(tasks, tm), spread = spreadDay(tasks, tm, busyMax);
+  if (tmLoad > busyMax && spread.length) out.push({ type: 'busy', n: tmLoad, move: spread.length });
+  let habit = null;
+  for (const t of tasks) {
+    if (t.deleted || !t.repeat || !occursOn(t, today) || isDone(t, today)) continue;
+    const s = habitStreak(t, today);
+    if (s >= 3 && (!habit || s > habit.n)) habit = { type: 'habit', n: s, id: t.id, title: t.title };
+  }
+  if (habit) out.push(habit);
+  const bh = bestHours(tasks);
+  if (bh) out.push({ type: 'best', from: bh[0], to: bh[1] });
+  return out;
+}
+
 /* ---------- csv ---------- */
 function csv(store, label) {
   const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
@@ -420,6 +581,6 @@ function csv(store, label) {
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
-  completions, stats, csv };
+  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, workSpan, workState, workWeek, pruneWorkLog };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

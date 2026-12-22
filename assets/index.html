@@ -68,6 +68,17 @@ header.boom .cd div{animation:boom .5s 4 alternate}
 #h-sum{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.85rem;font-size:.875rem}
 #h-sum span{background:rgba(255,255,255,.18);border-radius:99px;padding:.2rem .75rem}
 #h-sum:empty{display:none}
+#work{background:rgba(255,255,255,.16);border-radius:16px;padding:.7rem .9rem;margin-top:.85rem;color:#fff}
+#work .wt{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
+#work .wt span{font-weight:600;font-size:.95rem}
+#work .wt b{font-size:1.7rem;font-weight:800;letter-spacing:.02em}
+#work .wbar{height:6px;border-radius:99px;background:rgba(255,255,255,.25);margin:.45rem 0 .5rem;overflow:hidden}
+#work .wbar i{display:block;height:100%;width:0;background:#fff;border-radius:99px;transition:width .6s}
+#work .wa{display:flex;align-items:center;gap:.5rem;font-size:.85rem;opacity:.95;flex-wrap:wrap}
+#work .wa .sp{flex:1}
+#work .wa button{background:#fff;color:var(--hot2);font-weight:800;border-radius:99px;min-height:40px;padding:0 1rem}
+#work .wa button#w-in{background:rgba(255,255,255,.22);color:#fff}
+#work.over .wt b{color:#ffe08a}
 #evs{display:flex;gap:.5rem;overflow-x:auto;scroll-snap-type:x mandatory;margin:.85rem -1rem 0;padding:0 1rem;scrollbar-width:none}
 #evs:empty{display:none}
 #evs button{flex:none;scroll-snap-align:start;background:rgba(255,255,255,.16);color:#fff;border-radius:14px;padding:.5rem .8rem;text-align:left;max-width:14rem}
@@ -158,6 +169,11 @@ main{display:grid}
 #lh{font-size:1.35rem;font-weight:800;margin:.9rem 0 .2rem;line-height:1.2}
 #hol{color:var(--late);font-weight:600;font-size:.95rem}
 #hol:empty{display:none}
+#tips{background:var(--soft);border-radius:14px;padding:.55rem .8rem .3rem;margin:.6rem 0}
+#tips .th{display:flex;align-items:center;justify-content:space-between}
+#tips .th .ib{min-width:40px;min-height:40px}
+#tips p{display:flex;align-items:center;gap:.6rem;justify-content:space-between;margin:.15rem 0 .45rem;font-size:.95rem}
+#tips p .btn{flex:none;background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 #list{list-style:none;margin:.3rem 0 0;padding:0}
 .row{display:flex;align-items:center;gap:.4rem;border-bottom:1px solid var(--line);padding:.35rem 0;min-height:4rem;background:var(--bg);position:relative;touch-action:pan-y;transition:background .2s}
 .row.swr{background:color-mix(in srgb,var(--ok) 22%,var(--bg))}
@@ -304,6 +320,11 @@ main{display:grid}
     <div><b id="cd-s">00</b><small data-t="sec">sec</small></div>
   </div>
   <div id="h-sum"></div>
+  <div id="work" hidden>
+    <div class="wt"><span id="w-lab"></span><b id="w-time" class="num"></b></div>
+    <div class="wbar"><i id="w-bar"></i></div>
+    <div class="wa"><span id="w-sub"></span><span class="sp"></span><button id="w-in" hidden></button><button id="w-out" hidden></button></div>
+  </div>
   <div id="evs"></div>
 </header>
 <div id="upd" hidden><span id="upd-t"></span><button id="upd-go" data-t="download">Download</button><button id="upd-x" aria-label="Close">&#10005;</button></div>
@@ -345,6 +366,7 @@ main{display:grid}
     </div>
     <h2 id="lh"></h2>
     <div id="hol"></div>
+    <div id="tips" hidden></div>
     <ul id="list"></ul>
   </section>
 </main>
