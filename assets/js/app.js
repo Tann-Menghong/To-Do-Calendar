@@ -877,79 +877,136 @@ $('#p-trash').addEventListener('click', e => {
 function ck(label, ok, which) { return `<button class="ck" data-open="${which}"><span>${esc(label)}</span><b class="${ok ? '' : 'bad'}">${esc(ok ? t('ckOk') : t('ckFix'))}</b></button>`; }
 function sw(key, label) { return `<label class="sw"><span>${esc(label)}</span><input type="checkbox" data-set="${key}" ${S[key] ? 'checked' : ''}></label>`; }
 function sel(key, label, opts) { return `<label><span>${esc(label)}</span><select data-set="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(S[key]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`; }
-function renderSettings() {
-  const st = N.status(), ai = N.isApp && N.ai.has() ? N.ai.status() : null;
-  const mins = n => t('uMin', { n });
-  const h = [];
-  h.push(`<div class="ph"><h2>${esc(t('settings'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sGeneral'))}</h3>
-    ${sel('lang', t('language'), [['en', 'English'], ['km', 'ខ្មែរ']])}
-    ${sw('khNum', t('khNum'))}
-    ${sel('weekStart', t('weekStart'), [[0, t('sunday')], [1, t('monday')]])}
-    ${sw('holidays', t('holidays'))}<p class="note">${esc(t('holNote'))}</p>
-    ${sw('tips', t('smartTips'))}${sw('smartGuess', t('smartGuess'))}<p class="note">${esc(t('smartNote'))}</p>
-    ${sel('theme', t('theme'), [['system', t('tSystem')], ['light', t('tLight')], ['dark', t('tDark')]])}
-    <div class="fl"><span>${esc(t('accent'))}</span><div class="sws">${Object.keys(ACCENTS).map(a => `<button data-accent="${a}" aria-pressed="${S.accent === a}" aria-label="${a}" style="background:${ACCENTS[a][0]}"></button>`).join('')}</div></div>
-    ${sel('size', t('textSize'), [[90, 'A−'], [100, 'A'], [115, 'A+'], [130, 'A++']])}</div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sReminders'))}</h3>
-    ${N.isApp ? ck(t('ckNotif'), st.notif !== false, 'notif') + ck(t('ckExact'), st.exact !== false, 'exact') + ck(t('ckBatt'), st.battery !== false, 'battery') + ck(t('ckFull'), st.fullscreen !== false, 'fullscreen') +
-      `<p class="note">${esc(/vivo|iqoo/i.test(st.maker || '') ? t('vivoNote') : t('battNote'))}</p><div class="acts"><button class="btn sm" data-open="appinfo">${esc(t('appInfo'))}</button></div>` : ''}
-    <div class="fl"><span>${esc(t('defRems'))}</span><div class="chips" id="s-rems">${REM_CHOICES.map(m => `<button data-rem="${m}" aria-pressed="${S.rems.includes(m)}">${esc(I.remLabel(m))}</button>`).join('')}</div></div>
+/* Settings: a short list of groups, each opening its own page (ui.sp). Back returns to the list. */
+const CHEV = '<svg class="ic chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+const BACKI = '<svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>';
+const SET_PAGES = [   // id, icon, title key, group
+  ['work', '💼', 'sWork', 0], ['rem', '🔔', 'sReminders', 0],
+  ['look', '🎨', 'sLook', 1], ['lang', '🌐', 'sLang', 1], ['smart', '✨', 'sSmart', 1], ['cats', '🏷️', 'sCatsT', 1],
+  ['ai', '🤖', 'sAI', 2], ['data', '💾', 'sDataT', 2], ['lock', '🔒', 'sSecurity', 2], ['focus', '⏱️', 'sFocus', 2],
+  ['about', 'ℹ️', 'sAbout', 3]
+];
+const card = (title, body) => `<div class="sec">${title ? `<h3>${esc(title)}</h3>` : ''}${body}</div>`;
+function remProblems(st) { return N.isApp ? ['notif', 'exact', 'battery', 'fullscreen'].filter(k => st[k] === false).length : 0; }
+function setSummary(id, st) {
+  const onOff = v => t(v ? 'on' : 'off'), clk = v => v ? I.fTime(v) : '';
+  switch (id) {
+    case 'work': {
+      if (!S.work) return t('off');
+      const n = L.schedOf(S).filter(d => (d || []).length).length;
+      return [t('on'), t('nDaysWk', { n: I.num(n) }), S.workTravel ? '🚗 ' + t('uMin', { n: I.num(S.workTravel) }) : ''].filter(Boolean).join(' · ');
+    }
+    case 'rem': {
+      const bad = remProblems(st);
+      if (bad) return '⚠️ ' + t('needsFix');
+      return [S.rems.length ? S.rems.map(m => I.remLabel(m)).slice(0, 2).join(', ') : t('off'),
+        S.summary ? '☀️ ' + clk(S.summary) : '', S.evening ? '🌙 ' + clk(S.evening) : ''].filter(Boolean).join(' · ');
+    }
+    case 'look': return [t({ system: 'tSystem', light: 'tLight', dark: 'tDark' }[S.theme] || 'tSystem'), { 90: 'A−', 100: 'A', 115: 'A+', 130: 'A++' }[S.size] || 'A'].join(' · ');
+    case 'lang': return [S.lang === 'km' ? 'ខ្មែរ' : 'English', S.weekStart ? t('monday') : t('sunday'), S.holidays ? '🇰🇭' : ''].filter(Boolean).join(' · ');
+    case 'smart': return S.tips || S.smartGuess ? t('on') : t('off');
+    case 'cats': return [t(store.cats.length === 1 ? 'nCat1' : 'nCats', { n: I.num(store.cats.length) }), t((S.tpl || []).length === 1 ? 'nTpl1' : 'nTpls', { n: I.num((S.tpl || []).length) })].join(' · ');
+    case 'ai': return t({ auto: 'eAuto', phone: 'ePhone', pc: 'ePC' }[S.aiEngine] || 'eAuto');
+    case 'data': return N.isWeb || !S.lastSync ? t('dataSum') : t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync), { month: 'short', day: 'numeric' }) : t('never') });
+    case 'lock': return S.lock && S.pinHash ? (S.bio && N.bioAvailable() ? t('lockBio') : t('lockPin')) : t('off');
+    case 'focus': return t('focusSum', { w: I.num(S.focusWork), b: I.num(S.focusBreak) });
+    case 'about': return t('version', { v: VERSION }) + (ui.updNew ? ' · ' + t('updAvail', { v: ui.updNew }) : '');
+  }
+  return '';
+}
+function settingsHome(st) {
+  const h = [`<div class="ph"><h2>${esc(t('settings'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>`];
+  if (remProblems(st)) h.push(`<button class="swarn" data-sp="rem"><b>⚠️ ${esc(t('remWarnT'))}</b><span>${esc(t('remWarn'))}</span></button>`);
+  for (let g = 0; g <= 3; g++) {
+    h.push(`<div class="sgroup">${SET_PAGES.filter(x => x[3] === g).map(([id, ic, tk]) => `<button class="srow" data-sp="${id}">
+      <i class="sic sic-${id}" aria-hidden="true">${ic}</i><span class="st"><b>${esc(t(tk))}</b><small>${esc(setSummary(id, st))}</small></span>${CHEV}</button>`).join('')}</div>`);
+  }
+  return h.join('');
+}
+function settingsPage(id, st, ai) {
+  const mins = n => t('uMin', { n: I.num(n) });
+  switch (id) {
+    case 'work': {
+      const sched = L.schedOf(S), wd = d => I.fDate(L.addDays('2026-12-20', d), { weekday: 'short' });
+      return card('', sw('work', t('workOn')) + `<p class="note">${esc(t('workNote'))}</p>`)
+        + card(t('cWeekly'), `<div id="s-ws">${[0, 1, 2, 3, 4, 5, 6].map(i => (i + (S.weekStart | 0)) % 7).map(d => `<div class="wday"><div class="wdh"><b>${esc(wd(d))}</b><button class="btn sm" data-wadd="${d}">+ ${esc(t('addPeriod'))}</button></div><div class="wps">
+      ${(sched[d] || []).map((p, i) => `<span class="wp"><input type="time" data-wt="${d}:${i}:0" value="${esc(p[0])}" aria-label="${esc(t('wFrom'))}"><i>–</i><input type="time" data-wt="${d}:${i}:1" value="${esc(p[1])}" aria-label="${esc(t('wTo'))}"><button class="ib" data-wdel="${d}:${i}" aria-label="${esc(t('del'))}">${X}</button></span>`).join('') || `<span class="note">${esc(t('dayOff'))}</span>`}</div></div>`).join('')}</div>
+    <div class="acts"><button class="btn sm" data-wcopy="1">${esc(t('copyWk', { d: wd(1) }))}</button></div>`)
+        + card(t('cDaysOff'), sw('workHol', t('wHolOff')) + nextHolNote()
+          + `<div class="fl"><span>${esc(t('wDaysOff'))}</span><div class="chips">${L.pruneDays(S.workOff, L.todayKey()).filter(k => k >= L.todayKey()).map(k => `<button data-woffdel="${k}" aria-label="${esc(t('del'))}">${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))} ✕</button>`).join('') || `<span class="note">${esc(t('wNoDaysOff'))}</span>`}</div></div>
+    <label><span>${esc(t('wAddOff'))}</span><input type="date" id="s-woff" min="${L.todayKey()}"></label>`)
+        + card(t('cTravel'), sel('workTravel', t('wTravel'), [0, 5, 10, 15, 20, 25, 30, 40, 45, 60, 90].map(m => [m, m ? mins(m) : t('off')]))
+          + `<p class="hint">${esc(t('wTravelHint'))}</p>`
+          + (N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? mins(m) : t('remAt')])) + sw('workWidget', t('wsWidget')) : ''));
+    }
+    case 'rem':
+      return (N.isApp ? card(t('cCheck'), ck(t('ckNotif'), st.notif !== false, 'notif') + ck(t('ckExact'), st.exact !== false, 'exact') + ck(t('ckBatt'), st.battery !== false, 'battery') + ck(t('ckFull'), st.fullscreen !== false, 'fullscreen')
+          + `<p class="note">${esc(/vivo|iqoo/i.test(st.maker || '') ? t('vivoNote') : t('battNote'))}</p><div class="acts"><button class="btn sm" data-open="appinfo">${esc(t('appInfo'))}</button></div>`) : '')
+        + card(t('cDefaults'), `<div class="fl"><span>${esc(t('defRems'))}</span><div class="chips" id="s-rems">${REM_CHOICES.map(m => `<button data-rem="${m}" aria-pressed="${S.rems.includes(m)}">${esc(I.remLabel(m))}</button>`).join('')}</div></div>
     <label><span>${esc(t('allDayTime'))}</span><input type="time" data-set="allDayTime" value="${esc(S.allDayTime)}"></label>
-    ${sel('snoozeMin', t('snoozeLen'), [5, 10, 15, 30].map(n => [n, mins(n)]))}
-    <label><span>${esc(t('summaryT'))}</span><input type="time" data-set="summary" value="${esc(S.summary)}"></label>
+    ${sel('snoozeMin', t('snoozeLen'), [5, 10, 15, 30].map(n => [n, mins(n)]))}`)
+        + card(t('cDaily'), `<label><span>☀️ ${esc(t('summaryT'))}</span><input type="time" data-set="summary" value="${esc(S.summary)}"></label>
     <p class="hint">${esc(t('sumHint'))}</p>
-    <label><span>${esc(t('eveT'))}</span><input type="time" data-set="evening" value="${esc(S.evening)}"></label>
-    <p class="hint">${esc(t('eveHint'))}</p>
-    ${N.isApp ? sw('ongoing', t('ongoing')) + sw('badge', t('badge')) + `<p class="note">${esc(t('badgeNote'))}</p>
-    <div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button><button class="btn sm" data-open="sound">${esc(t('soundRem'))}</button><button class="btn sm" data-open="alarmsound">${esc(t('soundAlarm'))}</button></div>` : ''}</div>`);
-  const sched = L.schedOf(S), wd = d => I.fDate(L.addDays('2026-12-20', d), { weekday: 'short' });
-  h.push(`<div class="sec"><h3>${esc(t('sWork'))}</h3>${sw('work', t('workOn'))}<p class="note">${esc(t('workNote'))}</p>
-    <div id="s-ws">${[0, 1, 2, 3, 4, 5, 6].map(i => (i + (S.weekStart | 0)) % 7).map(d => `<div class="wday"><b>${esc(wd(d))}</b><div class="wps">
-      ${(sched[d] || []).map((p, i) => `<span class="wp"><input type="time" data-wt="${d}:${i}:0" value="${esc(p[0])}" aria-label="${esc(t('wFrom'))}"><i>–</i><input type="time" data-wt="${d}:${i}:1" value="${esc(p[1])}" aria-label="${esc(t('wTo'))}"><button class="ib" data-wdel="${d}:${i}" aria-label="${esc(t('del'))}">${X}</button></span>`).join('') || `<span class="note">${esc(t('dayOff'))}</span>`}
-      <button class="btn sm" data-wadd="${d}">+ ${esc(t('addPeriod'))}</button></div></div>`).join('')}</div>
-    <div class="acts"><button class="btn sm" data-wcopy="1">${esc(t('copyWk', { d: wd(1) }))}</button></div>
-    ${sw('workHol', t('wHolOff'))}${nextHolNote()}
-    <div class="fl"><span>${esc(t('wDaysOff'))}</span><div class="chips">${L.pruneDays(S.workOff, L.todayKey()).filter(k => k >= L.todayKey()).map(k => `<button data-woffdel="${k}" aria-label="${esc(t('del'))}">${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))} ✕</button>`).join('') || `<span class="note">${esc(t('wNoDaysOff'))}</span>`}</div></div>
-    <label><span>${esc(t('wAddOff'))}</span><input type="date" id="s-woff" min="${L.todayKey()}"></label>
-    ${sel('workTravel', t('wTravel'), [0, 5, 10, 15, 20, 25, 30, 40, 45, 60, 90].map(m => [m, m ? mins(m) : t('off')]))}
-    <p class="hint">${esc(t('wTravelHint'))}</p>
-    ${N.isApp ? sw('workWidget', t('wsWidget')) : ''}
-    ${N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? t('uMin', { n: m }) : t('remAt')])) : ''}</div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sCats'))}</h3>${store.cats.map(c => `<div class="catrow"><input type="color" value="${esc(c.color)}" data-cc="${esc(c.id)}" aria-label="${esc(t('accent'))}"><input data-cn="${esc(c.id)}" value="${esc(catName(c))}" maxlength="30" aria-label="${esc(t('catName'))}"><button data-cdel="${esc(c.id)}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('')}
-    <button class="btn sm" data-act="addcat">${esc(t('addCat'))}</button></div>`);
-  h.push(`<div class="sec"><h3>${esc(t('tpls'))}</h3><div class="chips">${(S.tpl || []).map(x => `<button data-tpldel="${esc(x.id)}" aria-label="${esc(t('del'))}">📋 ${esc(x.title)} ✕</button>`).join('') || `<span class="note">${esc(t('tplNone'))}</span>`}</div>
-    <p class="hint">${esc(t('tplNote'))}</p></div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sAI'))}</h3>
-    ${sel('aiEngine', t('aiEngine'), [['auto', t('eAuto')], ['phone', t('ePhone')], ['pc', t('ePC')]])}
-    ${N.isApp ? (ai ? `<div class="fl"><span>${esc(t('phoneModel'))}</span><span style="color:var(--ink);font-weight:400">${esc(ai.installed ? (ai.name || 'gemma3 1B') + ' · ' + t('installedSz', { s: (ai.size / 1048576).toFixed(0) + ' MB' }) : t('notInstalled'))}</span></div>
+    <label><span>🌙 ${esc(t('eveT'))}</span><input type="time" data-set="evening" value="${esc(S.evening)}"></label>
+    <p class="hint">${esc(t('eveHint'))}</p>`)
+        + (N.isApp ? card(t('cBar'), sw('ongoing', t('ongoing')) + sw('badge', t('badge')) + `<p class="note">${esc(t('badgeNote'))}</p>`)
+          + card(t('cSound'), `<div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button><button class="btn sm" data-open="sound">${esc(t('soundRem'))}</button><button class="btn sm" data-open="alarmsound">${esc(t('soundAlarm'))}</button></div>`) : '');
+    case 'look':
+      return card(t('theme'), `<div class="seg" role="radiogroup">${[['system', 'tSystem'], ['light', 'tLight'], ['dark', 'tDark']].map(([v, k]) => `<button data-thm="${v}" aria-pressed="${S.theme === v}">${esc(t(k))}</button>`).join('')}</div>`)
+        + card(t('accent'), `<div class="sws">${Object.keys(ACCENTS).map(a => `<button data-accent="${a}" aria-pressed="${S.accent === a}" aria-label="${a}" style="background:${ACCENTS[a][0]}"></button>`).join('')}</div>`)
+        + card(t('textSize'), `<div class="seg">${[[90, 'A−'], [100, 'A'], [115, 'A+'], [130, 'A++']].map(([v, l]) => `<button data-tsz="${v}" aria-pressed="${+S.size === v}">${l}</button>`).join('')}</div><p class="note sizeprev">${esc(t('sizePrev'))}</p>`);
+    case 'lang':
+      return card(t('language'), `<div class="seg">${[['en', 'English'], ['km', 'ខ្មែរ']].map(([v, l]) => `<button data-lng="${v}" aria-pressed="${S.lang === v}">${l}</button>`).join('')}</div>` + sw('khNum', t('khNum')))
+        + card(t('cCal'), sel('weekStart', t('weekStart'), [[0, t('sunday')], [1, t('monday')]]) + sw('holidays', t('holidays')) + `<p class="note">${esc(t('holNote'))}</p>`);
+    case 'smart':
+      return card('', sw('tips', t('smartTips')) + sw('smartGuess', t('smartGuess')) + `<p class="note">${esc(t('smartNote'))}</p>`);
+    case 'cats':
+      return card(t('sCats'), `${store.cats.map(c => `<div class="catrow"><input type="color" value="${esc(c.color)}" data-cc="${esc(c.id)}" aria-label="${esc(t('accent'))}"><input data-cn="${esc(c.id)}" value="${esc(catName(c))}" maxlength="30" aria-label="${esc(t('catName'))}"><button data-cdel="${esc(c.id)}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('')}
+    <div class="acts"><button class="btn sm" data-act="addcat">+ ${esc(t('addCat'))}</button></div>`)
+        + card(t('tpls'), `<div class="chips">${(S.tpl || []).map(x => `<button data-tpldel="${esc(x.id)}" aria-label="${esc(t('del'))}">📋 ${esc(x.title)} ✕</button>`).join('') || `<span class="note">${esc(t('tplNone'))}</span>`}</div>
+    <p class="hint">${esc(t('tplNote'))}</p>`);
+    case 'ai':
+      return card(t('aiEngine'), `<div class="radios">${[['auto', 'eAuto'], ['phone', 'ePhone'], ['pc', 'ePC']].map(([v, k]) => `<button data-eng="${v}" aria-pressed="${S.aiEngine === v}">${esc(t(k))}</button>`).join('')}</div>`)
+        + (N.isApp ? card(t('cPhoneAI'), ai ? `<div class="kv"><span>${esc(t('phoneModel'))}</span><b>${esc(ai.installed ? (ai.name || 'gemma3 1B') + ' · ' + t('installedSz', { s: (ai.size / 1048576).toFixed(0) + ' MB' }) : t('notInstalled'))}</b></div>
       <label><span>${esc(t('dlModel'))}</span><select id="s-phm"><option value="">${esc(t('connectFirst'))}</option></select></label>
       <p class="note">${esc(t('recFor', { m: recModel(st) }))}</p>
       <div class="prog" id="s-prog" hidden><i></i></div><p class="note" id="s-progt"></p>
-      <div class="acts"><button class="btn sm" data-act="aidl">${esc(t('getFromPC'))}</button><button class="btn sm" data-act="aiimp">${esc(t('importModel'))}</button>${ai.installed ? `<button class="btn sm danger" data-act="airm">${esc(t('removeModel'))}</button>` : ''}</div>` : `<p class="note">${esc(t('noEngine'))}</p>`) : ''}
-    ${N.isWeb ? '' : `<label><span>${esc(t('pcAddr'))}</span><input data-set="pcUrl" value="${esc(S.pcUrl)}" placeholder="192.168.1.20:8787" inputmode="url" autocapitalize="off"></label>
+      <div class="acts"><button class="btn sm" data-act="aidl">${esc(t('getFromPC'))}</button><button class="btn sm" data-act="aiimp">${esc(t('importModel'))}</button>${ai.installed ? `<button class="btn sm danger" data-act="airm">${esc(t('removeModel'))}</button>` : ''}</div>` : `<p class="note">${esc(t('noEngine'))}</p>`) : '')
+        + card(t('cPC'), `${N.isWeb ? '' : `<label><span>${esc(t('pcAddr'))}</span><input data-set="pcUrl" value="${esc(S.pcUrl)}" placeholder="192.168.1.20:8787" inputmode="url" autocapitalize="off"></label>
     <label><span>${esc(t('pcKey'))}</span><input data-set="pcKey" value="${esc(S.pcKey)}" autocapitalize="off" autocomplete="off"></label>`}
     <label><span>${esc(t('pcModel'))}</span><select data-set="pcModel" id="s-pcm"><option>${esc(S.pcModel)}</option></select></label>
     <div class="acts"><button class="btn sm" data-act="ping">${esc(t('testConn'))}</button></div><p class="note" id="s-ping"></p>
-    ${N.isWeb ? '' : `<p class="note">${esc(t('pcHelp'))}</p>`}</div>`);
-  if (!N.isWeb) h.push(`<div class="sec"><h3>${esc(t('sSync'))}</h3>${sw('autoSync', t('autoSync'))}
-    <p class="note">${esc(t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync)) + ' ' + I.fClock(new Date(S.lastSync)) : t('never') }))}</p>
-    <div class="acts"><button class="btn sm" data-act="sync">${esc(t('syncNow'))}</button></div></div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sData'))}</h3><div class="acts">
-    <button class="btn sm" data-act="backup">${esc(t('backup'))}</button><button class="btn sm" data-act="restore">${esc(t('restore'))}</button>
-    <button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button>
-    <button class="btn sm" data-act="trash">${esc(t('trash'))} (${I.num(store.tasks.filter(x => x.deleted).length)})</button></div><p class="note">${esc(t('backupNote'))}</p></div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sSecurity'))}</h3>
-    <label class="sw"><span>${esc(t('lockOn'))}</span><input type="checkbox" id="s-lock" ${S.lock && S.pinHash ? 'checked' : ''}></label>
-    ${S.lock && S.pinHash ? `${N.bioAvailable() ? sw('bio', t('useBio')) : ''}<div class="acts"><button class="btn sm" data-act="pin">${esc(t('changePin'))}</button></div>` : ''}</div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sFocus'))}</h3><div class="row2">
-    ${sel('focusWork', t('focusWork'), [15, 20, 25, 30, 45, 50, 60].map(n => [n, mins(n)]))}${sel('focusBreak', t('focusBreak'), [3, 5, 10, 15].map(n => [n, mins(n)]))}</div>
-    <div class="acts"><button class="btn sm" data-act="focus">${esc(t('start'))}</button></div></div>`);
-  h.push(`<div class="sec"><h3>${esc(t('sAbout'))}</h3><p class="note">${esc(t('app'))} · ${esc(t('version', { v: VERSION }))}</p>
-    ${sw('updateCheck', t('autoUpd'))}${N.canInstall() ? sw('autoInstall', t('autoInst')) : ''}<p class="note" id="s-upd"></p><p class="note" id="s-updlog"></p>
-    <div class="acts"><button class="btn sm" data-act="upd">${esc(t('checkUpd'))}</button><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div></div>`);
-  $('#p-set').innerHTML = h.join('');
-  loadPcModels();
+    ${N.isWeb ? '' : `<p class="note">${esc(t('pcHelp'))}</p>`}`);
+    case 'data':
+      return card(t('sData'), `<div class="acts"><button class="btn sm" data-act="backup">${esc(t('backup'))}</button><button class="btn sm" data-act="restore">${esc(t('restore'))}</button></div><p class="note">${esc(t('backupNote'))}</p>`)
+        + card(t('cMove'), `<div class="acts"><button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button></div>`)
+        + card(t('trash'), `<button class="srow in" data-act="trash"><i class="sic" aria-hidden="true">🗑️</i><span class="st"><b>${esc(t('trash'))}</b><small>${esc(t('nInTrash', { n: I.num(store.tasks.filter(x => x.deleted).length) }))}</small></span>${CHEV}</button>`)
+        + (N.isWeb ? '' : card(t('sSync'), sw('autoSync', t('autoSync')) + `<p class="note">${esc(t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync)) + ' ' + I.fClock(new Date(S.lastSync)) : t('never') }))}</p>
+    <div class="acts"><button class="btn sm" data-act="sync">${esc(t('syncNow'))}</button></div>`));
+    case 'lock':
+      return card('', `<label class="sw"><span>${esc(t('lockOn'))}</span><input type="checkbox" id="s-lock" ${S.lock && S.pinHash ? 'checked' : ''}></label>
+    ${S.lock && S.pinHash ? `${N.bioAvailable() ? sw('bio', t('useBio')) : ''}<div class="acts"><button class="btn sm" data-act="pin">${esc(t('changePin'))}</button></div>` : `<p class="note">${esc(t('lockNote'))}</p>`}`);
+    case 'focus':
+      return card('', `<div class="row2">${sel('focusWork', t('focusWork'), [15, 20, 25, 30, 45, 50, 60].map(n => [n, mins(n)]))}${sel('focusBreak', t('focusBreak'), [3, 5, 10, 15].map(n => [n, mins(n)]))}</div>
+    <div class="acts"><button class="btn sm pri" data-act="focus">${esc(t('start'))}</button></div>`);
+    case 'about':
+      return card('', `<div class="about"><b>${esc(t('app'))}</b><span>${esc(t('version', { v: VERSION }))}</span></div>`)
+        + card(t('cUpd'), sw('updateCheck', t('autoUpd')) + (N.canInstall() ? sw('autoInstall', t('autoInst')) : '') + `<p class="note" id="s-upd"></p><p class="note" id="s-updlog"></p>
+    <div class="acts"><button class="btn sm pri" data-act="upd">${esc(t('checkUpd'))}</button></div>`)
+        + card('', `<div class="acts"><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div>`);
+  }
+  return '';
+}
+function renderSettings() {
+  const st = N.status(), ai = N.isApp && N.ai.has() ? N.ai.status() : null;
+  const pg = SET_PAGES.find(x => x[0] === ui.sp);
+  if (!pg) ui.sp = '';
+  const el = $('#p-set');
+  el.classList.toggle('subpg', !!pg);
+  el.innerHTML = pg ? `<div class="ph"><button class="ib" data-sp="" aria-label="${esc(t('back'))}">${BACKI}</button><h2>${esc(t(pg[2]))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>`
+    + settingsPage(pg[0], st, ai) : settingsHome(st);
+  if (ui.sp === 'ai') loadPcModels();
+  if (ui.sp === 'about') showUpdLog();
 }
 function recModel(st) { const gb = st.ram || 0; return gb >= 7 ? 'qwen3.5:4b' : gb >= 5 ? 'qwen3.5:2b' : 'gemma3:1b'; }
 async function loadPcModels() {
@@ -973,7 +1030,7 @@ function nextHolNote() {
   }
   return '';
 }
-function openSettings() { renderSettings(); openPanel('p-set'); showUpdLog(); }
+function openSettings(sp) { ui.sp = sp || ''; renderSettings(); openPanel('p-set'); }
 const SET_NUM = new Set(['workTravel', 'workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
 $('#p-set').addEventListener('change', e => {
   const el = e.target, k = el.dataset.set;
@@ -999,6 +1056,12 @@ $('#p-set').addEventListener('change', e => {
 });
 $('#p-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.sp != null) { ui.sp = b.dataset.sp; renderSettings(); $('#p-set').scrollTop = 0; return; }
+  const pick = (k, v) => { S[k] = v; persist(); applyTheme(); applyText(); ui.heroKey = null; renderAll(); renderSettings(); };
+  if (b.dataset.thm) return pick('theme', b.dataset.thm);
+  if (b.dataset.tsz) return pick('size', +b.dataset.tsz);
+  if (b.dataset.lng) return pick('lang', b.dataset.lng);
+  if (b.dataset.eng) { S.aiEngine = b.dataset.eng; persist(); renderSettings(); return; }
   if (b.dataset.accent) { S.accent = b.dataset.accent; persist(); applyTheme(); renderSettings(); return; }
   if (b.dataset.rem) { const m = +b.dataset.rem; S.rems = S.rems.includes(m) ? S.rems.filter(x => x !== m) : [...S.rems, m].sort((a, c) => a - c); persist(); b.setAttribute('aria-pressed', S.rems.includes(m)); return; }
   if (b.dataset.tpldel) { S.tpl = (S.tpl || []).filter(x => x.id !== b.dataset.tpldel); persist(); renderSettings(); return; }
@@ -1082,7 +1145,7 @@ async function checkUpdate(manual) {
     if (newer(r.tag, VERSION)) {
       const v = String(r.tag).replace(/^v/, ''), go = $('#upd-go');
       $('#upd-t').textContent = t('updAvail', { v }); $('#upd').hidden = false;
-      if (out) out.textContent = t('updAvail', { v });
+      ui.updNew = v; if (out) out.textContent = t('updAvail', { v });
       const apk = /\.apk(\?|$)/i.test(r.url || '');
       if (N.canInstall() && apk) {
         go.textContent = t('update'); go.onclick = () => installUpdate(r, v);
@@ -1307,6 +1370,7 @@ window.onBack = () => {
   if (!$('#lock').hidden && ui.locked) return false;
   if (!$('#lock').hidden) { $('#lock').hidden = true; return true; }
   if (!$('#ob').hidden) { obDone(); return true; }
+  if (!$('#sheet').hidden && ui.panel === 'p-set' && ui.sp) { ui.sp = ''; renderSettings(); $('#p-set').scrollTop = 0; return true; }
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (ui.select) { endSelect(); return true; }
   if (ui.page !== 'today') { setPage('today'); return true; }

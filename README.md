@@ -7,6 +7,13 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Settings (2.0.10)
+Settings opens on a short list of groups, each showing its current setting: **Work hours**, **Reminders**,
+**Appearance**, **Language & calendar**, **Smart features**, **Categories & templates**, **AI assistant**,
+**Backup & sync**, **App lock**, **Focus timer** and **About**. Tap a group to open its page; the back arrow or the
+phone's Back button returns to the list. If a phone setting stops reminders from ringing, a warning sits at the top.
+Theme, text size, language and the AI engine are one-tap buttons.
+
 ## New in 2.0.9
 - **Travel time to work:** set how long it takes to get to work. The work card shows *Leave home in …* before work,
   the start reminder becomes *Time to go to work* that much earlier, and the widget lists *Leave home for work*.
