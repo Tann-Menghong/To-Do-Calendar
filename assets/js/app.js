@@ -5,7 +5,7 @@ const L = window.TL, I = window.I18N, N = window.NATIVE, H = window.HOLIDAYS, t 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const VERSION = N.version();
-const REPO = 'Tann-Menghong/todo-calendar';
+const REPO = 'Tann-Menghong/To-Do-Calendar';
 const ACCENTS = { // light hot, light hot2, dark hot, dark hot2
   vermilion: ['#d63a22', '#b52d18', '#b8321d', '#922615'], ocean: ['#1f6fb2', '#185a91', '#1d5f99', '#144a78'],
   plum: ['#8e3b8f', '#73306f', '#7a3279', '#5e255d'], forest: ['#2e7d4f', '#246640', '#2a6e46', '#1d5232'],
@@ -672,7 +672,7 @@ function renderSettings() {
     ${sel('focusWork', t('focusWork'), [15, 20, 25, 30, 45, 50, 60].map(n => [n, mins(n)]))}${sel('focusBreak', t('focusBreak'), [3, 5, 10, 15].map(n => [n, mins(n)]))}</div>
     <div class="acts"><button class="btn sm" data-act="focus">${esc(t('start'))}</button></div></div>`);
   h.push(`<div class="sec"><h3>${esc(t('sAbout'))}</h3><p class="note">${esc(t('app'))} · ${esc(t('version', { v: VERSION }))}</p>
-    ${sw('updateCheck', t('autoUpd'))}<p class="note" id="s-upd"></p>
+    ${sw('updateCheck', t('autoUpd'))}${N.canInstall() ? sw('autoInstall', t('autoInst')) : ''}<p class="note" id="s-upd"></p>
     <div class="acts"><button class="btn sm" data-act="upd">${esc(t('checkUpd'))}</button><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div></div>`);
   $('#p-set').innerHTML = h.join('');
   loadPcModels();
@@ -777,10 +777,31 @@ async function checkUpdate(manual) {
     const r = await N.checkUpdate(REPO);
     S.lastUpdateCheck = Date.now(); N.save(JSON.stringify(store));
     if (newer(r.tag, VERSION)) {
-      $('#upd-t').textContent = t('updAvail', { v: String(r.tag).replace(/^v/, '') }); $('#upd').hidden = false; $('#upd-go').onclick = () => N.openUrl(r.url || r.page);
-      if (out) out.textContent = t('updAvail', { v: String(r.tag).replace(/^v/, '') });
+      const v = String(r.tag).replace(/^v/, ''), go = $('#upd-go');
+      $('#upd-t').textContent = t('updAvail', { v }); $('#upd').hidden = false;
+      if (out) out.textContent = t('updAvail', { v });
+      const apk = /\.apk(\?|$)/i.test(r.url || '');
+      if (N.canInstall() && apk) {
+        go.textContent = t('update'); go.onclick = () => installUpdate(r, v);
+        if (!manual && S.autoInstall) installUpdate(r, v);
+      } else go.onclick = () => N.openUrl(r.url || r.page);
     } else if (out) out.textContent = t('upToDate');
   } catch (e) { if (manual && out) out.textContent = t('updFail'); }
+}
+
+async function installUpdate(r, v) {
+  if (ui.updating) return;
+  ui.updating = true;
+  const go = $('#upd-go'), tx = $('#upd-t'); go.disabled = true;
+  try {
+    await N.installUpdate(r.url, p => { tx.textContent = p > 100 ? t('updConfirm') : t('updDl', { v, p: p < 0 ? '…' : p + '%' }); });
+    tx.textContent = t('updDone');
+  } catch (e) {
+    const m = e.message || '';
+    if (m === 'permission') { tx.textContent = t('updPerm'); toast(t('updPerm')); }
+    else if (m === 'cancelled') tx.textContent = t('updAvail', { v });
+    else { tx.textContent = t('updErr', { e: m }); go.textContent = t('download'); go.onclick = () => N.openUrl(r.url || r.page); }
+  } finally { ui.updating = false; go.disabled = false; }
 }
 
 /* ---------- app lock ---------- */

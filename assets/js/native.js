@@ -26,7 +26,7 @@ const KEY = 'todo-cal-v2';
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.1'; },
+  version() { return safe('version') || '2.0.2'; },
 
   async load() {
     if (A) return safe('load') || '';
@@ -76,6 +76,8 @@ const N = {
   voice(lang) { return call('voice', [lang]); },
   bioAvailable() { return !!safe('bioAvailable'); },
   bio(title, cancel) { return call('bio', [title, cancel]); },
+  canInstall() { return !!(A && typeof A.installUpdate === 'function'); },
+  installUpdate(url, onProg) { return call('installUpdate', [url], onProg); },
   async checkUpdate(repo) {
     if (A) return JSON.parse(await call('checkUpdate', [repo]));
     const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`);

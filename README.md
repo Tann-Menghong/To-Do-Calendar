@@ -5,6 +5,8 @@ on the phone itself or on your PC. English and Khmer.
 
 **Download:** the APK is on the [Releases](../../releases/latest) page. It installs over older versions and keeps your tasks.
 
+**Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About.
+
 ## What it does
 
 - **Countdown:** the next task (or the one you pin) counts down in days, hours, minutes and seconds, with a strip

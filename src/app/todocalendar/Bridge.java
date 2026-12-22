@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -243,6 +244,34 @@ final class Bridge {
                 }
                 out.put("url", url);
                 cb(id, true, out.toString());
+            } catch (Exception e) { cb(id, false, e.getMessage()); }
+        });
+    }
+    /** Download the release APK, check it and open Android's installer. */
+    @JavascriptInterface public void installUpdate(int id, String url) {
+        io.execute(() -> {
+            try {
+                if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                    a.runOnUiThread(() -> {
+                        try { a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()))); }
+                        catch (ActivityNotFoundException ignored) { }
+                    });
+                    cb(id, false, "permission"); return;
+                }
+                File f = Updater.download(ctx, url, p -> prog(id, p));
+                Updater.verify(ctx, f);
+                InstallReceiver.listener = (st, msg, confirm) -> {
+                    if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                        if (confirm != null) a.runOnUiThread(() -> {
+                            try { a.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                            catch (Exception e) { cb(id, false, e.getMessage()); }
+                        });
+                        prog(id, 101);  // 101 = waiting for the user to confirm
+                    } else if (st == PackageInstaller.STATUS_SUCCESS) cb(id, true, "installed");
+                    else if (st == PackageInstaller.STATUS_FAILURE_ABORTED) cb(id, false, "cancelled");
+                    else cb(id, false, msg == null ? "install failed" : msg);
+                };
+                Updater.install(ctx, f);
             } catch (Exception e) { cb(id, false, e.getMessage()); }
         });
     }
