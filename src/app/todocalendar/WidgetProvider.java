@@ -37,6 +37,10 @@ public class WidgetProvider extends AppWidgetProvider {
             v.setViewVisibility(R.id.w_chrono, View.VISIBLE);
             v.setChronometer(R.id.w_chrono, SystemClock.elapsedRealtime() + (next.optLong("at") - now), null, true);
             v.setChronometerCountDown(R.id.w_chrono, true);
+            // without the countdown notification nothing else moves the widget on when this item is due
+            Intent adv = new Intent(c, ReminderReceiver.class).setAction(ReminderReceiver.ADVANCE);
+            PendingIntent pi = PendingIntent.getBroadcast(c, 8, adv, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            ReminderReceiver.setAlarm(c, next.optLong("at") + 1000, pi, false);
         } else {
             v.setTextViewText(R.id.w_title, w.optString("empty", "All clear"));
             v.setTextViewText(R.id.w_when, "");

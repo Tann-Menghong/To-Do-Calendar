@@ -365,3 +365,10 @@ test('work left today follows a late start and an early leave', () => {
   w = L.workState(e, at('2026-12-22', '12:00'));                         // left the morning at 11:00
   assert.equal(w.phase, 'break'); assert.equal(w.dayLeft, 4 * H); assert.equal(w.worked, 3.5 * H);
 });
+
+test('quick add: a lone "!" marks high priority and leaves the title clean', () => {
+  const r = L.parseQuick('call mum tomorrow 7pm !', at('2026-12-22'));
+  assert.equal(r.prio, 2); assert.equal(r.title, 'call mum'); assert.equal(r.time, '19:00');
+  assert.equal(L.parseQuick('wow! great', at('2026-12-22')).prio, null);      // "!" inside a word is just text
+  assert.equal(L.parseQuick('tidy desk !low', at('2026-12-22')).prio, 0);
+});

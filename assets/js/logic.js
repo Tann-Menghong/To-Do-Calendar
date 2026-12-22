@@ -26,7 +26,7 @@ const DEFAULT_SETTINGS = {
   focusWork: 25, focusBreak: 5,
   updateCheck: true, autoInstall: true, lastUpdateCheck: 0,
   tips: true, tipsOff: '', smartGuess: true,
-  work: false, workSched: DEF_SCHED(), workAhead: 10, workRemind: true, workLog: {},
+  work: false, workSched: DEF_SCHED(), workAhead: 10, workRemind: true, workLog: {}, workHol: true, workOff: [], workOn: [], workWidget: true,
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
@@ -160,8 +160,18 @@ function DEF_SCHED() { const wk = () => [['07:30', '11:30'], ['13:30', '17:30']]
 const schedOf = s => Array.isArray(s.workSched) && s.workSched.length === 7 ? s.workSched : DEF_SCHED();
 const isWorkDay = (s, k) => (schedOf(s)[pk(k).getDay()] || []).some(p => p && validTime(p[0]) && validTime(p[1]) && p[0] && p[1]);
 /* Periods of day k with real times: rs/re are the actual start/end after Start now (keeps the full length) or Leave. */
+/* Why a day is off work: the public holiday's name, 'off' for a day you marked off, or '' for a work day.
+   Days you chose to work (workOn) always count; holidays count unless workHol is switched off. */
+function offDay(s, k) {
+  if ((s.workOn || []).includes(k)) return '';
+  if ((s.workOff || []).includes(k)) return 'off';
+  const H = globalThis.HOLIDAYS;
+  return s.workHol !== false && H ? H.get(k, s.lang) || '' : '';
+}
+const pruneDays = (a, today, keep = 62) => [...new Set((a || []).filter(k => validKey(k) && dayDiff(k, today) <= keep))].sort();
 function workPeriods(s, k) {
   const log = (s.workLog || {})[k] || {};
+  if (offDay(s, k) && !Object.keys(log).length) return [];          // a day off, unless you clocked in anyway
   return (schedOf(s)[pk(k).getDay()] || []).map((p, i) => {
     if (!p || !validTime(p[0]) || !validTime(p[1]) || !p[0] || !p[1]) return null;
     const start = hm(pk(k), p[0]).getTime();
@@ -200,11 +210,25 @@ function workState(s, now = Date.now()) {
     const brk = list.some(p => p.re <= now && nxt.rs - p.re < GAP), dayLeft = len(nxt) + after(nxt).reduce((n, q) => n + len(q), 0);
     return { phase: brk ? 'break' : 'before', p: nxt, left: nxt.rs - now, worked, dayLeft, dayTotal: Math.max(dayTotal, dayLeft + worked) };
   }
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 14; i++) {                                    // 14: Khmer New Year or Pchum Ben plus a weekend
     const ps = workPeriods(s, addDays(today, i));
     if (ps.length) return { phase: 'next', p: ps[0], left: ps[0].rs - now, worked, dayLeft: 0, dayTotal };
   }
   return null;                                                         // no work days set
+}
+/* The next work moments (start, back from break, break, leave), for the home-screen widget and countdown notification. */
+function workMarks(s, now = Date.now(), days = 2) {
+  if (!s.work) return [];
+  const today = todayKey(now), out = [];
+  const ps = []; for (let i = -1; i <= days; i++) ps.push(...workPeriods(s, addDays(today, i)));
+  ps.sort((a, b) => a.rs - b.rs);
+  ps.forEach((p, j) => {
+    const prev = ps[j - 1], next = ps[j + 1];
+    const joinedBefore = prev && p.rs >= prev.re && p.rs - prev.re < GAP, joinedAfter = next && next.rs >= p.re && next.rs - p.re < GAP;
+    if (!p.in && p.rs > now) out.push({ at: p.rs, kind: joinedBefore ? 'back' : 'start', k: p.k });
+    if (!p.out && p.re > now) out.push({ at: p.re, kind: joinedAfter ? 'break' : 'leave', k: p.k });
+  });
+  return out.sort((a, b) => a.at - b.at);
 }
 /* Work time so far this week (scheduled periods, or the real times when Start now / Leave were tapped). */
 function workWeek(s, now = Date.now()) {
@@ -306,7 +330,7 @@ function parseQuick(input, now = Date.now(), cats = []) {
   const nextDow = (w, strict) => { let diff = (w - nowD.getDay() + 7) % 7; if (strict && diff === 0) diff = 7; return addDays(today, diff); };
 
   // tags and priority
-  take(/(^|\s)!(?:high|urgent|!|1)(?=\s|$)/, () => { r.prio = 2; });
+  take(/(^|\s)!(?:high|urgent|!|1)?(?=\s|$)/, () => { r.prio = 2; });            // "!" alone works too
   take(/(^|\s)!(?:low|3)(?=\s|$)/, () => { r.prio = 0; });
   take(/(^|\s)!(?:normal|2)(?=\s|$)/, () => { r.prio = 1; });
   take(/(^|\s)#([^\s#]+)/, m => {
@@ -612,6 +636,6 @@ function csv(store, label) {
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
-  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork };
+  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
