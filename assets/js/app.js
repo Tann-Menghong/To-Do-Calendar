@@ -790,7 +790,7 @@ function renderSettings() {
     ${sel('focusWork', t('focusWork'), [15, 20, 25, 30, 45, 50, 60].map(n => [n, mins(n)]))}${sel('focusBreak', t('focusBreak'), [3, 5, 10, 15].map(n => [n, mins(n)]))}</div>
     <div class="acts"><button class="btn sm" data-act="focus">${esc(t('start'))}</button></div></div>`);
   h.push(`<div class="sec"><h3>${esc(t('sAbout'))}</h3><p class="note">${esc(t('app'))} · ${esc(t('version', { v: VERSION }))}</p>
-    ${sw('updateCheck', t('autoUpd'))}${N.canInstall() ? sw('autoInstall', t('autoInst')) : ''}<p class="note" id="s-upd"></p>
+    ${sw('updateCheck', t('autoUpd'))}${N.canInstall() ? sw('autoInstall', t('autoInst')) : ''}<p class="note" id="s-upd"></p><p class="note" id="s-updlog"></p>
     <div class="acts"><button class="btn sm" data-act="upd">${esc(t('checkUpd'))}</button><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div></div>`);
   $('#p-set').innerHTML = h.join('');
   loadPcModels();
@@ -808,7 +808,7 @@ async function loadPcModels() {
   }
   const out = $('#s-ping'); if (out && p.ok) out.textContent = t('connOk', { n: p.info.name || 'PC' });
 }
-function openSettings() { renderSettings(); openPanel('p-set'); }
+function openSettings() { renderSettings(); openPanel('p-set'); showUpdLog(); }
 const SET_NUM = new Set(['workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
 $('#p-set').addEventListener('change', e => {
   const el = e.target, k = el.dataset.set;
@@ -920,19 +920,34 @@ async function checkUpdate(manual) {
   } catch (e) { if (manual && out) out.textContent = t('updFail'); }
 }
 
-async function installUpdate(r, v) {
+/* Download and install inside the app. If the phone refuses the in-app install (some brands do),
+   the next try opens the file in the phone's own installer; the browser is the last resort. */
+async function installUpdate(r, v, mode) {
   if (ui.updating) return;
-  ui.updating = true;
+  ui.updating = true; ui.updWait = null;
   const go = $('#upd-go'), tx = $('#upd-t'); go.disabled = true;
   try {
-    await N.installUpdate(r.url, p => { tx.textContent = p > 100 ? t('updConfirm') : t('updDl', { v, p: p < 0 ? '…' : p + '%' }); });
-    tx.textContent = t('updDone');
+    const res = await N.installUpdate(r.url, r.api, mode || ui.updMode || 'auto',
+      p => { tx.textContent = p > 100 ? t('updConfirm') : t('updDl', { v, p: p < 0 ? '…' : p + '%' }); });
+    tx.textContent = res === 'opened' ? t('updOpened') : t('updDone');
+    go.textContent = t('update'); go.onclick = () => installUpdate(r, v, 'view');
   } catch (e) {
     const m = e.message || '';
-    if (m === 'permission') { tx.textContent = t('updPerm'); toast(t('updPerm')); }
-    else if (m === 'cancelled') tx.textContent = t('updAvail', { v });
-    else { tx.textContent = t('updErr', { e: m }); go.textContent = t('download'); go.onclick = () => N.openUrl(r.url || r.page); }
-  } finally { ui.updating = false; go.disabled = false; }
+    if (m === 'permission') { tx.textContent = t('updPerm'); toast(t('updPerm')); ui.updWait = { r, v }; }
+    else {
+      ui.updMode = 'view';
+      if (m === 'cancelled') { tx.textContent = t('updCancelled'); go.textContent = t('update'); go.onclick = () => installUpdate(r, v, 'view'); }
+      else {
+        tx.textContent = t('updErr', { e: /^download/.test(m) ? t('updNet') + ' (' + m.replace(/^download: /, '') + ')' : m });
+        go.textContent = t('openBrowser'); go.onclick = () => N.openUrl(r.url || r.page);
+      }
+    }
+  } finally { ui.updating = false; go.disabled = false; showUpdLog(); }
+}
+function showUpdLog() {
+  const el = $('#s-updlog'), l = N.isApp && N.updateLog();
+  if (!el) return;
+  el.textContent = l && l.at ? t('updLast', { t: I.fDate(L.todayKey(l.at), { month: 'short', day: 'numeric' }) + ' ' + clock(l.at), s: l.step + (l.msg ? ': ' + l.msg : '') }) : '';
 }
 
 /* ---------- app lock ---------- */
@@ -1123,6 +1138,8 @@ window.onAppResume = () => {
   applyInbox();
   if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
   ui.heroKey = null; renderAll(); syncNative();
+  // back from "Install unknown apps": carry on with the update by itself
+  if (ui.updWait && N.canInstallNow()) { const w = ui.updWait; ui.updWait = null; installUpdate(w.r, w.v); }
 };
 window.onIntent = what => {
   if (!store) return;

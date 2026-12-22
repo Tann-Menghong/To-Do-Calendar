@@ -32,7 +32,20 @@ final class Updater {
                 && (h.equals("github.com") || h.endsWith(".github.com") || h.endsWith(".githubusercontent.com"));
     }
 
-    static File download(Context ctx, String url, IntConsumer onProg) throws Exception {
+    /** Try each address twice (the release link, then GitHub's API link for the same file). */
+    static File download(Context ctx, String[] urls, IntConsumer onProg) throws Exception {
+        Exception last = null;
+        for (String u : urls) {
+            if (u == null || u.isEmpty()) continue;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try { return downloadOnce(ctx, u, onProg); }
+                catch (Exception e) { last = e; try { Thread.sleep(1500); } catch (InterruptedException ignored) { } }
+            }
+        }
+        throw new Exception(last == null ? "no download address" : String.valueOf(last.getMessage()));
+    }
+
+    private static File downloadOnce(Context ctx, String url, IntConsumer onProg) throws Exception {
         URL u = new URL(url);
         if (!trustedHost(u)) throw new Exception("not a GitHub address");
         File dir = new File(ctx.getCacheDir(), "update");
@@ -42,20 +55,22 @@ final class Updater {
         File out = new File(dir, "update.apk");
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
         c.setRequestProperty("User-Agent", "TodoCalendar-Android");
-        c.setConnectTimeout(10000); c.setReadTimeout(30000);
+        if (u.getHost().equalsIgnoreCase("api.github.com")) c.setRequestProperty("Accept", "application/octet-stream");
+        c.setConnectTimeout(15000); c.setReadTimeout(60000);
         int code = c.getResponseCode();
         if (!trustedHost(c.getURL())) throw new Exception("redirected away from GitHub");
         if (code != 200) throw new Exception("HTTP " + code);
-        long len = c.getContentLengthLong();
+        long len = c.getContentLengthLong(), done = 0;
         if (len > 0 && dir.getUsableSpace() < len + 50_000_000L) throw new Exception("not enough free space");
         try (InputStream in = c.getInputStream(); OutputStream os = new FileOutputStream(out)) {
-            byte[] b = new byte[1 << 16]; int n; long done = 0; int last = -1;
+            byte[] b = new byte[1 << 16]; int n; int last = -1;
             while ((n = in.read(b)) > 0) {
                 os.write(b, 0, n); done += n;
                 int p = len > 0 ? (int) (done * 100 / len) : -1;
                 if (p != last) { last = p; onProg.accept(p); }
             }
         } catch (Exception e) { out.delete(); throw e; }
+        if (len > 0 && done != len) { out.delete(); throw new Exception("download cut off (" + done + " of " + len + " bytes)"); }
         return out;
     }
 
