@@ -101,8 +101,10 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 #h-sum span{background:var(--soft);border-radius:99px;padding:.15rem .7rem}
 #h-sum span.lt{background:color-mix(in srgb,var(--late) 15%,transparent);color:var(--late)}
 #h-sum:empty{display:none}
-#s-ws .wday{display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-bottom:1px solid var(--line)}
-#s-ws .wday>b{flex:none;width:3rem;padding-top:.7rem}
+#s-ws .wday{display:grid;gap:.35rem;padding:.55rem 0;border-bottom:1px solid var(--line)}
+#s-ws .wday:last-child{border-bottom:0}
+#s-ws .wdh{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-height:40px}
+#s-ws .wdh b{color:var(--ink);font-size:1rem}
 #s-ws .wps{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;flex:1}
 #s-ws .wp{display:flex;align-items:center;gap:.25rem;background:var(--soft);border-radius:12px;padding:.2rem .3rem;flex:1 1 100%}
 #s-ws .wp input{flex:1;min-width:0;width:auto;min-height:40px;padding:0 .4rem}
@@ -294,6 +296,35 @@ main{display:grid}
 .sws{display:flex;gap:.5rem}
 .sws button{width:44px;height:44px;border-radius:50%;border:3px solid transparent}
 .sws button[aria-pressed=true]{border-color:var(--ink)}
+/* settings: list of groups, then one page per group */
+#p-set{min-height:94%;gap:.9rem}
+#p-set>*{min-height:min-content}
+#p-set .sec{border:0;background:var(--card);border-radius:16px;padding:.85rem 1rem;gap:.55rem;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+#p-set .sec h3{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+#p-set .sec .sw+.sw,#p-set .sec .ck+.ck{border-top:1px solid var(--line)}
+#p-set .seg button{height:42px}
+.sgroup{background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.srow{display:flex;align-items:center;gap:.85rem;width:100%;min-height:64px;padding:.5rem .9rem;text-align:left;color:var(--ink)}
+.sgroup .srow+.srow{box-shadow:inset 0 1px 0 var(--line)}
+.srow:active{background:var(--soft)}
+.srow.in{padding:.2rem 0;min-height:52px}
+.sic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-style:normal;font-size:1.15rem;line-height:1;background:var(--soft);flex:none}
+.sic-work{background:color-mix(in srgb,#d9532c 16%,var(--card))}.sic-rem{background:color-mix(in srgb,#e0a100 18%,var(--card))}
+.sic-look{background:color-mix(in srgb,#c2459b 15%,var(--card))}.sic-lang{background:color-mix(in srgb,#2f7fd6 15%,var(--card))}
+.sic-smart{background:color-mix(in srgb,#8a56d8 15%,var(--card))}.sic-cats{background:color-mix(in srgb,#1f9e74 15%,var(--card))}
+.sic-ai{background:color-mix(in srgb,#5a6bd8 15%,var(--card))}.sic-data{background:color-mix(in srgb,#2b9cb3 15%,var(--card))}
+.sic-lock{background:color-mix(in srgb,#6b7280 16%,var(--card))}.sic-focus{background:color-mix(in srgb,#d04a4a 15%,var(--card))}
+.st{flex:1;min-width:0;display:grid;gap:.1rem}
+.st b{font-size:1rem;font-weight:600}
+.st small{font-size:.83rem;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{width:20px;height:20px;color:var(--mute);flex:none}
+.swarn{display:grid;gap:.15rem;width:100%;text-align:left;padding:.8rem 1rem;border-radius:16px;background:color-mix(in srgb,var(--late) 13%,var(--card));color:var(--ink)}
+.swarn span{font-size:.85rem;color:var(--mute)}
+.radios{display:grid;gap:.4rem}
+.radios button{min-height:48px;border-radius:12px;background:var(--soft);text-align:left;padding:.4rem 1rem;font-weight:600;color:var(--ink)}
+.radios button[aria-pressed=true]{background:color-mix(in srgb,var(--hot) 12%,var(--card));box-shadow:inset 0 0 0 2px var(--hot)}
+.kv{display:flex;justify-content:space-between;gap:.6rem;font-size:.9rem;color:var(--mute)}.kv b{color:var(--ink);font-weight:500;text-align:right}
+.about{display:grid;gap:.15rem;text-align:center;padding:.3rem 0}.about b{font-size:1.15rem}.about span{color:var(--mute)}
 .catrow{display:flex;gap:.4rem;align-items:center}
 .catrow input[type=color]{width:48px!important;padding:2px!important;flex:none}
 .catrow button{width:44px;height:44px;display:grid;place-items:center;color:var(--mute);flex:none}
