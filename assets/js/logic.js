@@ -24,7 +24,7 @@ const DEFAULT_SETTINGS = {
   autoSync: true, lastSync: 0,
   lock: false, pinHash: '', bio: true,
   focusWork: 25, focusBreak: 5,
-  updateCheck: true, lastUpdateCheck: 0,
+  updateCheck: true, autoInstall: true, lastUpdateCheck: 0,
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
