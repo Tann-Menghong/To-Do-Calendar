@@ -7,9 +7,25 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Lists, stars and What now? (2.0.11)
+- **Lists:** the Tasks page has a tab for each list (these were the categories), a **★ Starred** tab and **+ New list**.
+  The ⋮ menu renames, recolours, shares or deletes a list, and clears its completed tasks. Deleting a list keeps its tasks.
+- **Tasks with no date:** they wait in their list, never become late and never ring. Quick add on the Tasks page makes
+  one unless you type a day; the editor has *Today*, *Tomorrow*, *Next Monday* and *No date* buttons.
+- **My order:** hold a task in *All* or *No date* and drag it. Sorting by time groups tasks under Overdue, Today,
+  Tomorrow, Next 7 days, Later and No date.
+- **Steps in the list:** tick a task's steps without opening it. A repeating task starts each time with fresh steps.
+- **Completed** tasks fold away under the list.
+- **Time needed:** set it in the task or type `~30m` in quick add (`*` adds a star). Today shows the total planned.
+- **What now?** on Today picks the best task for this moment: overdue, due soon, important or starred, and short enough
+  for the time left until your next break, leave time or timed task.
+- **Import Google Tasks:** export only Tasks at takeout.google.com, then Settings > Backup & sync > *Import Google Tasks*
+  and pick `Tasks.json`. Importing twice adds nothing twice.
+- Fix: a search or list chosen on Tasks no longer hides tasks on Today and Calendar.
+
 ## Settings (2.0.10)
 Settings opens on a short list of groups, each showing its current setting: **Work hours**, **Reminders**,
-**Appearance**, **Language & calendar**, **Smart features**, **Categories & templates**, **AI assistant**,
+**Appearance**, **Language & calendar**, **Smart features**, **Lists & templates**, **AI assistant**,
 **Backup & sync**, **App lock**, **Focus timer** and **About**. Tap a group to open its page; the back arrow or the
 phone's Back button returns to the list. If a phone setting stops reminders from ringing, a warning sits at the top.
 Theme, text size, language and the AI engine are one-tap buttons.
@@ -37,7 +53,7 @@ Theme, text size, language and the AI engine are one-tap buttons.
 Three pages, switched with the bar at the bottom:
 - **Today:** your work card, the next thing coming up with its countdown, countdown chips, quick add and today's tasks.
 - **Calendar:** month, week, agenda or year; tap a day to see its tasks below.
-- **Tasks:** Upcoming, Overdue (with a badge on the tab), Countdowns, All and Done, with categories, search and sort.
+- **Tasks:** Upcoming, Overdue (with a badge on the tab), No date, Countdowns, All and Done, with lists, search and sort.
 
 The work card's big number is **work left today**: all of today's remaining work time, without breaks. It runs while you work and waits during lunch. Under it are today's work blocks (✓ when finished) and the next step, such as *Break in 1:29:58 · 11:30 AM* or *Leave work in*. If work hours are off, the Today page offers to turn them on with one tap.
 

@@ -94,8 +94,10 @@ function taskLines(now, days = 7) {
   const st = root.APP.store(), today = L.todayKey(now), to = L.addDays(today, days);
   const items = L.instances(st.tasks, today, to).filter(i => !i.done).concat(L.lateList(st.tasks, now).filter(i => i.k < today))
     .sort((a, b) => a.due - b.due).slice(0, 40);
-  if (!items.length) return '(no tasks)';
-  return items.map(i => `- ${i.k} ${i.t.time || 'all day'} ${i.t.title}${i.t.prio === 2 ? ' [high priority]' : ''}${L.isLate(i, now) ? ' [overdue]' : ''}${i.t.kind === 'event' ? ' [countdown event]' : ''}`).join('\n');
+  const loose = st.tasks.filter(x => !x.deleted && !x.done && !x.date).sort((a, b) => b.star - a.star || L.byOrder(a, b)).slice(0, 12)
+    .map(x => `- (no date) ${x.title}${x.prio === 2 ? ' [high priority]' : ''}${x.star ? ' [starred]' : ''}`);
+  if (!items.length && !loose.length) return '(no tasks)';
+  return items.map(i => `- ${i.k} ${i.t.time || 'all day'} ${i.t.title}${i.t.prio === 2 ? ' [high priority]' : ''}${L.isLate(i, now) ? ' [overdue]' : ''}${i.t.kind === 'event' ? ' [countdown event]' : ''}`).concat(loose).join('\n');
 }
 
 const TASKS_SCHEMA = { type: 'object', properties: { tasks: { type: 'array', items: { type: 'object',

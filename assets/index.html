@@ -130,7 +130,7 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 body:not([data-page=today]) #today,body:not([data-page=cal]) #cal{display:none}
 body:not([data-page=tasks]) #tabs,body:not([data-page=tasks]) #cats,body:not([data-page=tasks]) .tools{display:none!important}
 body[data-page=cal] #qa,body[data-page=cal] #qa-prev,body:not([data-page=today]) #tips{display:none!important}
-#tabs [data-v=day]{display:none}
+body:not([data-page=tasks]) #lmenu,body:not([data-page=today]) #now{display:none}
 body.kb #nav,body.kb #add{display:none}
 
 main{display:grid}
@@ -201,11 +201,15 @@ main{display:grid}
 #qa-prev:empty{display:none}
 #qa-prev span{background:var(--soft);border-radius:99px;padding:.1rem .6rem}
 #tabs,#cats{display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:none;margin:.85rem -1rem 0;padding:0 1rem 2px}
-#tabs button,#cats button{flex:none;height:40px;padding:0 1rem;border-radius:99px;background:var(--soft);font-size:.95rem;font-weight:600}
-#cats{margin-top:.5rem}
-#cats button{height:34px;font-size:.85rem;padding:0 .8rem;display:flex;align-items:center;gap:.35rem}
+#tabs button{flex:none;height:36px;padding:0 .85rem;border-radius:99px;background:var(--soft);font-size:.88rem;font-weight:600}
+#tabs{margin-top:.7rem}
+#cats{gap:.15rem;margin-top:.7rem;border-bottom:1px solid var(--line);padding-bottom:0}
+#cats button{flex:none;min-width:44px;height:46px;padding:0 .8rem;font-size:.98rem;font-weight:600;color:var(--mute);display:flex;align-items:center;justify-content:center;gap:.4rem;border-bottom:3px solid transparent}
+#cats button[aria-pressed=true]{color:var(--hot);border-bottom-color:var(--hot);font-weight:800}
+#cats button[aria-pressed=true] svg{fill:currentColor}
+#cats small{font-size:.75rem;font-weight:700;background:var(--soft);color:var(--mute);border-radius:99px;padding:0 .4rem;line-height:1.2rem}
 #cats i{width:.6rem;height:.6rem;border-radius:50%}
-#tabs button[aria-pressed=true],#cats button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #tabs em{font-style:normal;background:var(--late);color:#fff;border-radius:99px;padding:0 .45rem;margin-left:.35rem;font-size:.8rem}
 .tools{display:flex;gap:.4rem;margin-top:.6rem}
 .tools input,.tools select{height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);padding:0 .75rem;font-size:1rem}
@@ -213,7 +217,11 @@ main{display:grid}
 .tools select{flex:none;max-width:9.5rem}
 .tools button{flex:none;height:44px;padding:0 .8rem;border-radius:12px;background:var(--soft);font-weight:600}
 .tools button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-#lh{font-size:1.15rem;font-weight:800;margin:1rem .25rem .1rem;line-height:1.2}
+#lhw{display:flex;align-items:center;gap:.5rem;min-height:44px;margin:.6rem .25rem 0}
+#lh{font-size:1.15rem;font-weight:800;margin:0;line-height:1.2;flex:1;min-width:0;overflow-wrap:anywhere}
+#lplan{flex:none;font-size:.82rem;font-weight:600;color:var(--mute)}#lplan:empty{display:none}
+#now{flex:none;height:38px;padding:0 .95rem;border-radius:99px;background:color-mix(in srgb,var(--hot) 14%,var(--card));color:var(--hot);font-size:.9rem;font-weight:700}
+#lmenu{flex:none;margin-right:-.4rem}#lmenu svg{stroke-width:3.4}
 #hol{color:var(--late);font-weight:600;font-size:.95rem;margin:0 .25rem}
 #hol:empty{display:none}
 #tips{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:14px;padding:.55rem .8rem .3rem;margin:.6rem 0}
@@ -243,6 +251,35 @@ main{display:grid}
 .meta i{font-style:normal;display:inline-flex;align-items:center;gap:.25rem}
 .meta i::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--c,transparent)}
 .pill{flex:none;font-size:.85rem;font-weight:700;padding:.2rem .6rem;border-radius:99px;background:var(--soft)}
+.pill[hidden]{display:none}
+.star{flex:none;width:40px;height:44px;display:grid;place-items:center;color:var(--mute)}
+.star svg{width:1.35rem;height:1.35rem}
+.star[aria-pressed=true]{color:#e0a100}.star[aria-pressed=true] svg{fill:currentColor}
+.row{flex-wrap:wrap}.row .body{min-width:0;flex:1 1 0}
+.stw{flex:0 0 100%;padding:0 .5rem .35rem 46px;margin-top:-.45rem}
+.stp{display:inline-flex;align-items:center;gap:.15rem;min-height:34px;padding:0 .55rem;border-radius:99px;font-size:.82rem;font-weight:700;color:var(--mute);background:var(--soft)}
+.stp svg,.fin svg{width:1rem;height:1rem;transition:transform .15s}
+[aria-expanded=true]>svg{transform:rotate(180deg)}
+.stl{list-style:none;margin:.2rem 0 0;padding:0}
+.stl button{display:flex;align-items:center;gap:.6rem;width:100%;min-height:42px;text-align:left;font-size:.97rem}
+.stl i{flex:none;width:1.25rem;height:1.25rem;border-radius:50%;border:2px solid var(--mute);display:grid;place-items:center}
+.stl svg{width:.8rem;height:.8rem;opacity:0}
+.stl span{overflow-wrap:anywhere;min-width:0}
+.stl [aria-pressed=true] i{background:var(--hot);border-color:var(--hot);color:#fff}.stl [aria-pressed=true] svg{opacity:1}
+.stl [aria-pressed=true] span{text-decoration:line-through;color:var(--mute)}
+#list .gh{padding:.85rem .6rem .2rem;font-size:.85rem;font-weight:800;color:var(--hot);border:0}
+#list .gh.late{color:var(--late)}#list .gh.none,#list .gh.later{color:var(--mute)}
+#list .fin button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:0 .6rem;font-weight:700;color:var(--mute)}
+#list.ordering .gh,#list.ordering .fin,#list.ordering .stw,#list.ordering .row.done{display:none}
+#list{overflow:hidden}#list.ordering{overflow:visible}
+#list.ordering{user-select:none;-webkit-user-select:none}
+.row.lift{background:var(--soft);border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.22);z-index:2}
+.pick1{display:grid;gap:.25rem;background:var(--card);border-radius:18px;padding:1rem 1.1rem;box-shadow:0 0 0 1px var(--line)}
+.pick1 b{font-size:1.35rem;line-height:1.25;overflow-wrap:anywhere}.pick1 small{color:var(--mute);font-size:.9rem}
+.pick1 .chips{margin-top:.45rem}
+.pick1 .chips span{background:color-mix(in srgb,var(--ok) 16%,transparent);border-radius:99px;padding:.2rem .7rem;font-size:.85rem;font-weight:600}
+.pick1 .chips .bad{background:color-mix(in srgb,var(--late) 15%,transparent);color:var(--late)}
+#p-list .catrow .btn{width:auto;flex:none;color:#fff;display:block}
 .pill.lt{background:var(--late);color:#fff}
 .row.done .pill,.pill.ms{background:none;color:var(--mute);font-weight:400}
 #list li.empty{display:block;border:0;color:var(--mute);padding:1.75rem .25rem;text-align:center;min-height:0}
@@ -439,20 +476,22 @@ main{display:grid}
       <button type="submit" id="qa-go" data-t="add">Add</button>
     </form>
     <div id="qa-prev"></div>
-    <div id="tabs">
-      <button data-v="day" data-t="tDay">Day</button><button data-v="up" data-t="tUp">Upcoming</button>
-      <button data-v="late" id="tab-late">Overdue</button><button data-v="events" data-t="tEvents">Countdowns</button>
-      <button data-v="all" data-t="tAll">All</button><button data-v="done" data-t="tDone">Done</button>
-    </div>
     <div id="cats"></div>
+    <div id="tabs">
+      <button data-v="all" data-t="tAll">All</button><button data-v="up" data-t="tUp">Upcoming</button>
+      <button data-v="late" id="tab-late">Overdue</button><button data-v="none" data-t="noDate">No date</button>
+      <button data-v="events" data-t="tEvents">Countdowns</button><button data-v="done" data-t="tDone">Done</button>
+    </div>
     <div class="tools">
       <input id="q" type="search" data-tp="search" placeholder="Search tasks" data-ta="search" aria-label="Search tasks">
       <select id="sort" aria-label="Sort">
-        <option value="time" data-t="sortTime">By time</option><option value="prio" data-t="sortPrio">By priority</option><option value="name" data-t="sortName">By name</option>
+        <option value="my" data-t="sortMy">My order</option><option value="time" data-t="sortTime">By time</option><option value="prio" data-t="sortPrio">By priority</option><option value="name" data-t="sortName">By name</option>
       </select>
       <button id="selb" data-t="select" aria-pressed="false">Select</button>
     </div>
-    <h2 id="lh"></h2>
+    <div id="lhw"><h2 id="lh"></h2><small id="lplan" class="num"></small>
+      <button id="now" data-t="whatNow">What now?</button>
+      <button class="ib" id="lmenu" data-ta="listMenu" aria-label="List options"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01"/></svg></button></div>
     <div id="hol"></div>
     <div id="tips" hidden></div>
     <ul id="list"></ul>
@@ -474,14 +513,16 @@ main{display:grid}
   <div class="scrim" id="scrim"></div>
 
   <form class="panel" id="p-edit" hidden autocomplete="off">
-    <div class="ph"><h2 id="e-h"></h2><button type="button" class="ib" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+    <div class="ph"><h2 id="e-h"></h2><button type="button" class="ib star" id="e-star" data-ta="starW" aria-label="Star"></button><button type="button" class="ib" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
     <div class="seg" id="e-kind"><button type="button" data-k="task" data-t="kindTask">To-do</button><button type="button" data-k="event" data-t="kindEvent">Countdown</button></div>
     <div class="chips tpls" id="e-tpls" hidden></div>
     <label><span data-t="fTitle">Title</span><input id="e-title" enterkeyhint="done" maxlength="140" data-tp="fTitlePh"></label>
     <div class="row2">
-      <label><span data-t="fDate">Date</span><input type="date" id="e-date" required></label>
+      <label><span data-t="fDate">Date</span><input type="date" id="e-date"></label>
       <label><span data-t="fTime">Time</span><input type="time" id="e-time"></label>
     </div>
+    <div class="chips" id="e-dq"></div>
+    <p class="hint" id="e-undated" data-t="undatedHint" hidden></p>
     <p class="hint" data-t="timeHint"></p>
     <label><span data-t="fRepeat">Repeat</span>
       <select id="e-rep">
@@ -501,7 +542,10 @@ main{display:grid}
       <label><span data-t="fPrio">Priority</span><select id="e-prio"><option value="2" data-t="pHigh"></option><option value="1" data-t="pNormal"></option><option value="0" data-t="pLow"></option></select></label>
     </div>
     <label class="sw"><span data-t="fAlarm">Alarm style</span><input type="checkbox" id="e-alarm"></label>
-    <label><span data-t="fCat">Category</span><select id="e-cat"></select></label>
+    <div class="row2">
+      <label><span data-t="fCat">List</span><select id="e-cat"></select></label>
+      <label><span data-t="fEst">Time needed</span><select id="e-est"></select></label>
+    </div>
     <div class="fl"><span data-t="fSubs">Checklist</span><div class="subs" id="e-subs"></div>
       <div class="sub"><input type="text" id="e-sub" data-tp="addStep" maxlength="140" enterkeyhint="done"><button type="button" id="e-subadd" aria-label="Add a step"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
       <button type="button" class="btn sm" id="e-aisteps" data-t="aiSteps">Break into steps with AI</button></div>
@@ -532,6 +576,8 @@ main{display:grid}
     <div class="acts"><span class="sp"></span><button class="btn" data-close data-t="cancel"></button><button class="btn pri" id="mv-go" data-t="move"></button></div>
   </div>
   <div class="panel" id="p-set" hidden></div>
+  <div class="panel" id="p-list" hidden></div>
+  <div class="panel" id="p-now" hidden></div>
   <div class="panel" id="p-stats" hidden></div>
   <div class="panel" id="p-trash" hidden></div>
   <div class="panel" id="p-focus" hidden>

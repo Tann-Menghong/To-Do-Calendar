@@ -26,7 +26,7 @@ const KEY = 'todo-cal-v2';
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.10'; },
+  version() { return safe('version') || '2.0.11'; },
 
   async load() {
     if (A) return safe('load') || '';
