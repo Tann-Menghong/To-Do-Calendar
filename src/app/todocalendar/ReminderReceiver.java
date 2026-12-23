@@ -28,17 +28,23 @@ public class ReminderReceiver extends BroadcastReceiver {
     static final String CH_REMIND = "reminders", CH_ALARM = "alarms2", CH_SUMMARY = "summary", CH_FOCUS = "focus";
     static final int MAX_NAGS = 12;
 
+    /** Off the main thread: after a restart or a clock change there can be hundreds of alarms to set, and that froze the app. */
     @Override
-    public void onReceive(Context c, Intent i) {
+    public void onReceive(Context ctx, Intent i) {
+        Context c = ctx.getApplicationContext();
+        PendingResult pr = goAsync();
+        new Thread(() -> { try { handle(c, i); } catch (Exception ignored) { } finally { if (pr != null) pr.finish(); } }, "reminders").start();
+    }
+    private static void handle(Context c, Intent i) {
         String a = i.getAction() == null ? "" : i.getAction();
         switch (a) {
             case REMIND: fire(c, i); break;
             case DONE: done(c, i); break;
             case SNOOZE: snooze(c, i, i.getIntExtra("min", 10)); break;
-            case ADVANCE: Countdown.refresh(c); WidgetProvider.updateAll(c); break;
+            case ADVANCE: Countdown.refresh(c); WidgetProvider.updateAll(c); WidgetProvider.newDay(c); break;
             case FOCUS: showFocus(c, i.getStringExtra("title"), i.getStringExtra("text")); break;
             default: // boot, app update, clock or time-zone change
-                schedule(c, prefs(c).getString("reminders", "{}"));
+                arm(c);
                 Countdown.refresh(c); WidgetProvider.updateAll(c);
         }
     }
@@ -86,13 +92,24 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
 
     /** json: {items:[...], labels:{...}} from the page. Replaces every alarm set last time. */
-    static synchronized void schedule(Context c, String json) {
+    static void schedule(Context c, String json) {
+        synchronized (ReminderReceiver.class) {
+            try { prefs(c).edit().putString("reminders", json).putString("labels", String.valueOf(new JSONObject(json).optJSONObject("labels"))).commit(); }
+            catch (Exception e) { return; }
+        }
+        BG.execute(() -> arm(c));
+    }
+    private static final java.util.concurrent.ExecutorService BG = java.util.concurrent.Executors.newSingleThreadExecutor();
+    /** What this process has set: key -> time and content. Only the differences go to Android. A forced stop clears the alarms and this map together. */
+    private static final java.util.HashMap<String, String> ARMED = new java.util.HashMap<>();
+    private static synchronized void arm(Context c) {
         SharedPreferences p = prefs(c);
         AlarmManager am = c.getSystemService(AlarmManager.class);
-        for (String key : p.getString("reminderKeys", "").split("\n")) if (!key.isEmpty()) am.cancel(bcast(c, REMIND, key, null, 0));
+        java.util.Set<String> old = new java.util.HashSet<>(java.util.Arrays.asList(p.getString("reminderKeys", "").split("\n")));
         StringBuilder keys = new StringBuilder();
+        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
         try {
-            JSONObject root = new JSONObject(json);
+            JSONObject root = new JSONObject(p.getString("reminders", "{}"));
             JSONArray items = root.optJSONArray("items");
             long now = System.currentTimeMillis();
             int n = 0;
@@ -101,13 +118,13 @@ public class ReminderReceiver extends BroadcastReceiver {
                 long at = timeOf(o);
                 if (at <= now) continue;
                 String key = o.getString("key");
-                setAlarm(c, at, bcast(c, REMIND, key, o, 0), o.optBoolean("alarm"));
-                keys.append(key).append('\n'); n++;
+                String sig = at + (exact ? " " : "~") + o;
+                if (!sig.equals(ARMED.get(key))) { setAlarm(c, at, bcast(c, REMIND, key, o, 0), o.optBoolean("alarm")); ARMED.put(key, sig); }
+                keys.append(key).append('\n'); n++; old.remove(key);
             }
-            p.edit().putString("reminders", json).putString("labels", String.valueOf(root.optJSONObject("labels"))).putString("reminderKeys", keys.toString()).commit();
-        } catch (Exception e) {
-            p.edit().putString("reminderKeys", keys.toString()).commit();
-        }
+        } catch (Exception ignored) { }
+        for (String key : old) if (!key.isEmpty()) { am.cancel(bcast(c, REMIND, key, null, 0)); ARMED.remove(key); }
+        p.edit().putString("reminderKeys", keys.toString()).commit();
     }
 
     static JSONObject labels(Context c) {
@@ -179,7 +196,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         inbox(c, "done", o.optString("id"), o.optString("occ"), System.currentTimeMillis());
         dropStored(c, o.optString("id"), o.optString("occ"));
         WidgetProvider.drop(c, o.optString("id"), o.optString("occ"));
-        if (o.optBoolean("widget")) Toast.makeText(c, "\u2713 " + o.optString("title"), Toast.LENGTH_SHORT).show();
+        if (o.optBoolean("widget")) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> Toast.makeText(c, "\u2713 " + o.optString("title"), Toast.LENGTH_SHORT).show());
     }
     static void snooze(Context c, Intent i, int min) {
         JSONObject o = extras(i);
@@ -189,30 +206,42 @@ public class ReminderReceiver extends BroadcastReceiver {
         try {
             JSONObject x = new JSONObject(o.toString());
             x.put("key", o.optString("id") + "@" + o.optString("occ") + "#s"); x.put("kind", "task"); x.remove("n");
+            x.put("abs", at); keepStored(c, x);
             setAlarm(c, at, bcast(c, REMIND, x.getString("key"), x, 0), o.optBoolean("alarm"));
-            String keys = prefs(c).getString("reminderKeys", "");
-            prefs(c).edit().putString("reminderKeys", keys + x.getString("key") + "\n").commit();
         } catch (Exception ignored) { }
         inbox(c, "snooze", o.optString("id"), o.optString("occ"), at);
+    }
+    /** A snooze joins the stored reminders, so a restart or a clock change before the app is opened does not lose it. */
+    private static synchronized void keepStored(Context c, JSONObject x) throws Exception {
+        JSONObject root = new JSONObject(prefs(c).getString("reminders", "{}"));
+        JSONArray items = root.optJSONArray("items"), keep = new JSONArray();
+        keep.put(x);
+        for (int k = 0; items != null && k < items.length(); k++) if (!x.getString("key").equals(items.getJSONObject(k).optString("key"))) keep.put(items.getJSONObject(k));
+        root.put("items", keep);
+        prefs(c).edit().putString("reminders", root.toString()).putString("reminderKeys", prefs(c).getString("reminderKeys", "") + x.getString("key") + "\n").commit();
+        ARMED.remove(x.getString("key"));
     }
     /** Cancels the notification and any keep-reminding alarm for this task. */
     static void clear(Context c, String key) {
         c.getSystemService(NotificationManager.class).cancel(nid(base(key)));
         c.getSystemService(AlarmManager.class).cancel(bcast(c, REMIND, base(key) + "#nag", null, 0));
     }
-    private static synchronized void inbox(Context c, String action, String id, String occ, long at) {
-        try {
+    private static final Object INBOX = new Object();            // its own lock: the page reads the inbox while it starts and must not wait for the alarms
+    private static void inbox(Context c, String action, String id, String occ, long at) {
+        synchronized (INBOX) { try {
             JSONArray a = new JSONArray(prefs(c).getString("inbox", "[]"));
             JSONObject o = new JSONObject();
             o.put("a", action); o.put("id", id); o.put("occ", occ); o.put("at", at);
             a.put(o);
             prefs(c).edit().putString("inbox", a.toString()).commit();
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) { } }
     }
-    static synchronized String takeInbox(Context c) {
-        String s = prefs(c).getString("inbox", "[]");
-        prefs(c).edit().putString("inbox", "[]").commit();
-        return s;
+    static String takeInbox(Context c) {
+        synchronized (INBOX) {
+            String s = prefs(c).getString("inbox", "[]");
+            if (!"[]".equals(s)) prefs(c).edit().putString("inbox", "[]").commit();
+            return s;
+        }
     }
     /** After Done from a notification, other reminders of that occurrence must not ring, even after a reboot. */
     private static synchronized void dropStored(Context c, String id, String occ) {
@@ -223,7 +252,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             if (items == null) return;
             for (int k = 0; k < items.length(); k++) {
                 JSONObject o = items.getJSONObject(k);
-                if (id.equals(o.optString("id")) && occ.equals(o.optString("occ"))) am.cancel(bcast(c, REMIND, o.optString("key"), null, 0));
+                if (id.equals(o.optString("id")) && occ.equals(o.optString("occ"))) { am.cancel(bcast(c, REMIND, o.optString("key"), null, 0)); ARMED.remove(o.optString("key")); }
                 else keep.put(o);
             }
             root.put("items", keep);

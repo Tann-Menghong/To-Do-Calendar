@@ -7,6 +7,14 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Fixes and one-day changes (2.0.15)
+- **Skip or move one day of a repeating task:** open it and tap *Skip Dec 24*, or hold it in the calendar and drag it to another
+  day or time. Only that day changes; the others stay, and a streak goes on over a skipped day.
+- The **widget** shows the right day each morning without opening the app, and keeps a week of work times and tasks.
+- A **snooze** from a notification survives a restart. **Done** in the notification shade shows at once in the open app.
+- Tasks that repeat **monthly or yearly** always have their next two reminders set.
+- Reminders are set in the background and only where something changed, so the app no longer freezes after a restart or update.
+
 ## Khmer font (2.0.14)
 Khmer text and all numbers are drawn in **Kantumruy Pro**, which is inside the app, so it looks the same on every phone and works
 offline. Other letters stay in Roboto. The font is by The Kantumruy Pro Project Authors, under the SIL Open Font License 1.1

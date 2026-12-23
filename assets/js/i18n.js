@@ -154,6 +154,7 @@ const D = {
   widgetT: ['Home screen widget', 'វិជិតលើអេក្រង់ដើម'], addWidget: ['Add the widget', 'បន្ថែមវិជិត'],
   widgetNote: ['Shows your countdown and today\'s tasks. Tap a circle on it to finish a task without opening the app.', 'បង្ហាញការរាប់ថយក្រោយ និងការងារថ្ងៃនេះ។ ចុចរង្វង់ ដើម្បីបញ្ចប់ការងារដោយមិនបាច់បើកកម្មវិធី។'],
   widgetNo: ['Hold an empty place on the home screen, then Widgets, then To-do Calendar.', 'ចុចឱ្យយូរលើកន្លែងទំនេរនៃអេក្រង់ដើម រួច Widgets រួច To-do Calendar។'],
+  skipOne: ['Skip {d}', 'រំលង {d}'], skipped: ['Skipped on {d}. The other days stay.', 'បានរំលងថ្ងៃ {d}។ ថ្ងៃផ្សេងទៀតនៅដដែល។'], movedOne: ['Only this one moved to {d}', 'បានផ្លាស់តែមួយនេះទៅ {d}'],
   planDay: ['Plan my day', 'រៀបចំថ្ងៃខ្ញុំ'], planFrom: ['Earliest', 'ចាប់ពីម៉ោង'], planTo: ['Latest', 'ដល់ម៉ោង'], estGuess: ['(guess)', '(ប៉ាន់ស្មាន)'],
   planUse: ['Use this plan ({n})', 'ប្រើផែនការនេះ ({n})'], planDone: ['{n} tasks have a time now', 'ការងារ {n} មានម៉ោងហើយ'],
   planNone: ['No open tasks without a time on this day.', 'គ្មានការងារដែលមិនមានម៉ោងនៅថ្ងៃនេះទេ។'], planNoRoom: ['No free time left for these tasks. Try tomorrow or a later end time.', 'គ្មានពេលទំនេរសម្រាប់ការងារទាំងនេះទេ។ សាកថ្ងៃស្អែក ឬម៉ោងបញ្ចប់យឺតជាងនេះ។'],

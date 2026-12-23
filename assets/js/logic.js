@@ -57,6 +57,7 @@ function normTask(t) {
   n.est = Math.max(0, Math.min(1440, Math.round(+n.est) || 0));
   if (!n.doneOn || typeof n.doneOn !== 'object') n.doneOn = {};
   if (!n.snooze || typeof n.snooze !== 'object') n.snooze = {};
+  if (n.skip && typeof n.skip !== 'object') delete n.skip;
   if (!Array.isArray(n.subs)) n.subs = [];
   if (n.done && !n.doneAt) n.doneAt = n.up || Date.now();
   return n;
@@ -93,7 +94,7 @@ function occursOn(t, k) {
   if (!t.date || k < t.date) return false;
   const r = t.repeat;
   if (single(t)) return k === t.date;
-  if (r.until && k > r.until) return false;
+  if ((r.until && k > r.until) || (t.skip && t.skip[k])) return false;          // skip: one day taken out of the series
   const n = Math.max(1, (r.n | 0) || 1), d = pk(k), s = pk(t.date);
   switch (r.f) {
     case 'day': return dayDiff(t.date, k) % n === 0;
@@ -299,6 +300,9 @@ function reminders(store, now, text, summary, workText) {
   for (const t of store.tasks) {
     if (t.deleted || !t.date) continue;
     const ks = single(t) ? [t.date] : occurrences(t, addDays(today, -1), horizon);
+    if (!single(t)) for (let k = addDays(ks.length ? ks[ks.length - 1] : today, 1); ks.filter(x => x > today).length < 2; k = addDays(k, 1)) {
+      k = nextOcc(t, k); if (!k) break; ks.push(k);                 // monthly, yearly...: always the next two, also beyond the horizon
+    }
     const rems = [...new Set((t.rems || []).map(Number))].filter(r => r >= 0).sort((a, b) => b - a);
     for (const k of ks) {
       if (isDone(t, k)) continue;

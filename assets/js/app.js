@@ -39,8 +39,10 @@ function applyInbox() {
     if (a.a === 'done') { setDone(x, a.occ || x.date, true, a.at); n++; }
     else if (a.a === 'snooze') { x.snooze[a.occ || x.date] = a.at; x.up = Date.now(); n++; }
   }
-  if (n) persist();
+  if (n) { dropUndo(); persist(); }
+  return n;
 }
+const dropUndo = () => { if (ui.undo) { ui.undo = null; $('#toast').hidden = true; } };       // the tasks changed from outside: an old copy must not come back
 
 /* ---------- text helpers ---------- */
 function pill(ms) {
@@ -87,22 +89,25 @@ function doSyncNative(now) {
   const today = L.todayKey(now);
   once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400),
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
-  const up = L.upcoming(store.tasks, now, 2).slice(0, 30).map(i => ({ id: i.t.id, occ: i.k, title: i.t.title, at: i.due, when: whenText(i) }));
+  const up = L.upcoming(store.tasks, now, 7).slice(0, 60).map(i => ({ id: i.t.id, occ: i.k, title: i.t.title, at: i.due, when: whenText(i) }));
   if (S.work && S.workWidget !== false) {
     const wt = { go: 'wmGo', start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
-    const marks = L.workMarks(S, now, 2).map(m => ({ title: '💼 ' + t(wt[m.kind]), at: m.at,
+    const marks = L.workMarks(S, now, 7).map(m => ({ title: '💼 ' + t(wt[m.kind]), at: m.at,
       when: (m.k === today ? '' : I.fDate(m.k, { weekday: 'short' }) + ' · ') + clock(m.at) }));
-    up.push(...marks); up.sort((a, b) => a.at - b.at); up.length = Math.min(up.length, 30);
+    up.push(...marks); up.sort((a, b) => a.at - b.at); up.length = Math.min(up.length, 60);
   }
   once('cd', S.ongoing ? up : [], N.setCountdown);
-  const todays = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').sort((a, b) => a.due - b.due);
+  // the widget gets a week of days, so it is right each morning without opening the app
+  const days = [0, 1, 2, 3, 4, 5, 6].map(j => {
+    const k = L.addDays(today, j), list = L.lateList(store.tasks, j ? L.pk(k).getTime() : now), row = (i, late) => Object.assign({ id: i.t.id, occ: i.k, key: i.key, title: i.t.title,
+      time: late ? I.fDate(i.k, { month: 'short', day: 'numeric' }) : i.t.time ? I.fTime(i.t.time) : '' }, late ? { late: true } : {});
+    const old = list.filter(i => i.k < k).map(i => row(i, true)), own = L.instances(store.tasks, k, k).filter(i => !i.done && i.t.kind !== 'event').sort((a, b) => a.due - b.due).map(i => row(i));
+    return { k, rows: [...old.slice(0, 3), ...own, ...old.slice(3)].slice(0, 12), n: list.length, late: list.length ? t('overdueN', { n: list.length }) : '' };
+  });
   const late = L.lateList(store.tasks, now).length, h = heroItem(now);
   const ac = ACCENTS[S.accent] || ACCENTS.vermilion;
   once('widget', { label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { id: h.t.id, occ: h.k, title: h.t.title, at: h.due, when: whenText(h) } : null,
-    up: up.slice(0, 12), today: todays.slice(0, 5).map(i => (i.t.time ? I.fTime(i.t.time) : t('allDay')) + '  ' + i.t.title).join('\n') || t('eDay'),
-    rows: L.lateList(store.tasks, now).filter(i => i.k < today).map(i => ({ id: i.t.id, occ: i.k, key: i.key, title: i.t.title, time: I.fDate(i.k, { month: 'short', day: 'numeric' }), late: true }))
-      .concat(todays.map(i => ({ id: i.t.id, occ: i.k, key: i.key, title: i.t.title, time: i.t.time ? I.fTime(i.t.time) : '' }))).slice(0, 12), clear: t('eDay'),
-    late: late ? t('overdueN', { n: late }) : '', color: ac[0] }, N.setWidget);
+    up: up.slice(0, 40), days, clear: t('eDay'), badge: !!S.badge, color: ac[0] }, N.setWidget);
   once('badge', [S.badge ? late : 0, t('overdueN', { n: late })], b => N.setBadge(b[0], b[1]));
 }
 
@@ -552,6 +557,19 @@ function trashTask(x) {
   persist(); renderAll();
   withUndo(t('trashed'), before);
 }
+/* One day of a repeating task: taken out of the series, or moved as a task of its own. The others stay. */
+function skipOne(x, k) {
+  const before = snapshot(); x.skip = Object.assign({}, x.skip, { [k]: 1 }); delete x.snooze[k]; x.up = Date.now();
+  persist(); renderAll(); withUndo(t('skipped', { d: I.fDate(k) }), before);
+}
+function moveOne(x, k, to, time) {
+  if (!L.validKey(to) || (to === k && time === x.time)) return false;
+  const before = snapshot(), now = Date.now(), c = L.normTask(JSON.parse(JSON.stringify(x)));
+  Object.assign(c, { id: L.uid(), repeat: null, date: to, time, doneOn: {}, snooze: {}, skip: undefined, pin: false, ord: null, focusMin: 0, created: now, up: now }); delete c.skip;
+  x.skip = Object.assign({}, x.skip, { [k]: 1 }); delete x.snooze[k]; x.up = now; store.tasks.push(c);
+  persist(); renderAll(); withUndo(t('movedOne', { d: to === k ? I.fTime(time) : I.fDate(to) }) + clashNote(c, to), before);
+  return true;
+}
 function moveTask(x, k) {
   if (!L.single(x) || !L.validKey(k) || x.date === k) return false;
   const before = snapshot();
@@ -724,6 +742,8 @@ function openEdit(x, k, kind) {
   estUi(base.est); starUi(); dateUi(); linksUi();
   remChips(ui.draft.rems); dayChips(ui.draft.days); subsHtml(); repUi(); kindUi(); tplChips();
   $('#e-del').hidden = !x; $$('#e-more [data-ex]').forEach(b => { b.hidden = !x; });
+  const sk = x && !L.single(x) ? (L.occursOn(x, ui.occ) ? ui.occ : L.nextOcc(x, L.todayKey())) : null, sb = $('#e-skip');
+  sb.hidden = !sk || L.isDone(x, sk); sb.dataset.k = sk || ''; if (sk) sb.textContent = t('skipOne', { d: I.fDate(sk, { month: 'short', day: 'numeric' }) });
   openPanel('p-edit');
   if (!x) setTimeout(() => $('#e-title').focus(), 60);
 }
@@ -748,7 +768,7 @@ function saveEdit(e) {
   if (v.pin) store.tasks.forEach(x => { if (x.pin) { x.pin = false; x.up = Date.now(); } });
   const ex = ui.editing && byId(ui.editing);
   let x = ex;
-  if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; Object.assign(ex, v); }
+  if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; if (ex.date !== v.date || JSON.stringify(ex.repeat) !== JSON.stringify(v.repeat)) delete ex.skip; Object.assign(ex, v); }
   else { x = newTask(v); store.tasks.push(x); }
   if (ui.view === 'day' && date) goTo(date);
   closeSheet(); persist(); renderAll();
@@ -969,7 +989,8 @@ function gStart(e) {
     const x = byId(row.dataset.id); if (!x) return;
     if (plain() && !row.classList.contains('done')) { G.mode = 'order'; G.moved = false; row.classList.add('lift'); $('#list').classList.add('ordering'); N.vibrate(30); return; }
     if (ui.page !== 'cal') { G.mode = 'press'; ui.suppress = Date.now(); N.vibrate(25); ui.select = true; ui.picked = new Set([row.dataset.key]); renderList(); return; }
-    if (!L.single(x)) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
+    G.k = row.dataset.k;
+    if (!L.single(x) && (!G.k || L.isDone(x, G.k))) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
     if (row.classList.contains('tlb')) {
       G.mode = 'slide'; G.item = x; G.m0 = G.m = +x.time.slice(0, 2) * 60 + +x.time.slice(3); G.y0 = e.clientY + scrollY; G.py = e.clientY; row.classList.add('lift'); N.vibrate(30); return;
     }
@@ -991,7 +1012,8 @@ function slideMove(y) {
     if (d) { window.scrollBy(0, d); slideMove(G.py); }
   }, 16);
 }
-function moveTime(x, time) {
+function moveTime(x, time, k) {
+  if (!L.single(x)) { moveOne(x, k, k, time); return; }
   const before = snapshot(); x.time = time; x.snooze = {}; x.up = Date.now();
   persist(); renderAll(); withUndo(t('movedTo', { d: I.fTime(time) }) + clashNote(x, x.date), before);
 }
@@ -1048,11 +1070,11 @@ function gEnd(e) {
   } else if (G.mode === 'order') { ui.suppress = Date.now(); orderEnd(true); }
   else if (G.mode === 'slide') {
     ui.suppress = Date.now(); clearInterval(G.roll); G.roll = 0;
-    if (G.m !== G.m0) moveTime(G.item, L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60)); else renderCal();
+    if (G.m !== G.m0) moveTime(G.item, L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60), G.k); else renderCal();
   }
   else if (G.mode === 'drag') {
     $('#ghost').hidden = true; ui.suppress = Date.now();
-    if (G.drop) { G.drop.classList.remove('drop'); moveTask(G.item, G.drop.dataset.k); }
+    if (G.drop) { G.drop.classList.remove('drop'); if (L.single(G.item)) moveTask(G.item, G.drop.dataset.k); else moveOne(G.item, G.k, G.drop.dataset.k, G.item.time); }
   }
   G.el = null; G.mode = null; G.drop = null; G.item = null;
 }
@@ -1479,7 +1501,7 @@ async function syncPC(quiet) {
   try {
     const r = await window.AI.pcFetch('/api/sync', { method: 'POST', body: JSON.stringify({ tasks: store.tasks, cats: store.cats, focus: store.focus }) }, 8000);
     const j = await r.json();
-    Object.assign(store, L.merge(store, j));
+    dropUndo(); Object.assign(store, L.merge(store, j));
     S.lastSync = Date.now(); persist(); renderAll();
     if (!quiet) toast(t('synced'));
   } catch (e) { if (!quiet) toast(t('syncFail', { e: e.message })); }
@@ -1750,6 +1772,7 @@ $('#e-aisteps').addEventListener('click', async () => {
 });
 $('#e-savetpl').addEventListener('click', saveTpl);
 $('#e-tpls').addEventListener('click', e => { const b = e.target.closest('[data-tpl]'); if (!b) return; const x = (S.tpl || []).find(v => v.id === b.dataset.tpl); if (x) { fillEdit(x); N.vibrate(10); } });
+$('#e-skip').addEventListener('click', e => { const x = byId(ui.editing), k = e.currentTarget.dataset.k; closeSheet(); if (x && k) skipOne(x, k); });
 $('#e-del').addEventListener('click', () => { const x = byId(ui.editing); closeSheet(); if (x) trashTask(x); });
 $('#e-dup').addEventListener('click', duplicate);
 $('#e-share').addEventListener('click', shareTask);
@@ -1771,9 +1794,12 @@ window.onBack = () => {
   if (ui.page !== 'today') { setPage('today'); return true; }
   return false;
 };
+/* The notification shade closed: Done or Snooze may have been tapped there while the app stayed open. */
+window.onAppFocus = () => { if (ui.ready && !G.mode && applyInbox()) { ui.heroKey = null; renderAll(); } };
 window.onAppPause = () => { ui.awayAt = Date.now(); };
 window.onAppResume = () => {
   if (!store) return;
+  delete sent.rem;                    // exact alarms may have been allowed meanwhile: hand the reminders over again (only changes cost time)
   applyInbox();
   if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
   ui.heroKey = null; renderAll(); syncNative();

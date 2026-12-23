@@ -17,7 +17,33 @@ import org.json.JSONObject;
 public class WidgetProvider extends AppWidgetProvider {
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { render(c, m, ids); }
 
+    /** The page sends a week of days ({k, rows, late, n}); this is the one for today. */
+    private static JSONObject today(JSONObject w) {
+        JSONArray days = w.optJSONArray("days");
+        if (days == null || days.length() == 0) return w;
+        String k = java.time.LocalDate.now().toString(); JSONObject best = days.optJSONObject(0);
+        for (int i = 0; i < days.length(); i++) { JSONObject d = days.optJSONObject(i); if (d != null && d.optString("k").compareTo(k) <= 0) best = d; }
+        return best == null ? w : best;
+    }
+    private static JSONObject stored(Context c) {
+        try { return new JSONObject(ReminderReceiver.prefs(c).getString("widget", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+    /** Just after midnight the widget shows the new day and the app icon its overdue count. */
+    static void newDay(Context c) {
+        String k = java.time.LocalDate.now().toString();
+        if (k.equals(ReminderReceiver.prefs(c).getString("badgeDay", ""))) return;
+        ReminderReceiver.prefs(c).edit().putString("badgeDay", k).commit();
+        JSONObject w = stored(c), d = today(w);
+        if (w.optBoolean("badge")) Countdown.badge(c, d.optInt("n"), d.optString("late"));
+    }
+    private static void atMidnight(Context c) {
+        long at = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() + 3000;
+        Intent adv = new Intent(c, ReminderReceiver.class).setAction(ReminderReceiver.ADVANCE);
+        ReminderReceiver.setAlarm(c, at, PendingIntent.getBroadcast(c, 9, adv, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE), false);
+    }
+
     static void updateAll(Context c) {
+        atMidnight(c);
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, WidgetProvider.class));
         if (ids.length > 0) render(c, m, ids);
@@ -27,7 +53,9 @@ public class WidgetProvider extends AppWidgetProvider {
     static synchronized void drop(Context c, String id, String occ) {
         try {
             JSONObject w = new JSONObject(ReminderReceiver.prefs(c).getString("widget", "{}"));
-            for (String list : new String[]{"rows", "up"}) if (w.has(list)) w.put(list, without(w.optJSONArray(list), id, occ));
+            if (w.has("up")) w.put("up", without(w.optJSONArray("up"), id, occ));
+            JSONArray days = w.optJSONArray("days");
+            for (int k = 0; days != null && k < days.length(); k++) { JSONObject d = days.getJSONObject(k); d.put("rows", without(d.optJSONArray("rows"), id, occ)); }
             JSONObject pin = w.optJSONObject("pin");
             if (pin != null && id.equals(pin.optString("id")) && occ.equals(pin.optString("occ"))) w.remove("pin");
             JSONArray cd = without(new JSONArray(ReminderReceiver.prefs(c).getString("countdown", "[]")), id, occ);
@@ -46,8 +74,7 @@ public class WidgetProvider extends AppWidgetProvider {
     }
 
     private static void render(Context c, AppWidgetManager m, int[] ids) {
-        JSONObject w;
-        try { w = new JSONObject(ReminderReceiver.prefs(c).getString("widget", "{}")); } catch (Exception e) { w = new JSONObject(); }
+        JSONObject w = stored(c), day = today(w);
         long now = System.currentTimeMillis();
         JSONObject pin = w.optJSONObject("pin");
         JSONObject next = pin != null && pin.optLong("at") > now ? pin : Countdown.next(w.optJSONArray("up"));
@@ -69,7 +96,7 @@ public class WidgetProvider extends AppWidgetProvider {
             v.setTextViewText(R.id.w_when, "");
             v.setViewVisibility(R.id.w_chrono, View.GONE);
         }
-        JSONArray rows = w.optJSONArray("rows");
+        JSONArray rows = day.optJSONArray("rows");
         v.removeAllViews(R.id.w_rows);
         for (int k = 0; rows != null && k < rows.length() && k < 8; k++) {
             JSONObject o = rows.optJSONObject(k);
@@ -88,7 +115,7 @@ public class WidgetProvider extends AppWidgetProvider {
         v.setViewVisibility(R.id.w_rows, any ? View.VISIBLE : View.GONE);
         v.setViewVisibility(R.id.w_today, any ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.w_today, rows != null ? w.optString("clear", "") : w.optString("today", ""));
-        String late = w.optString("late", "");
+        String late = day.optString("late", "");
         v.setTextViewText(R.id.w_late, late);
         v.setViewVisibility(R.id.w_late, late.isEmpty() ? View.GONE : View.VISIBLE);
 
