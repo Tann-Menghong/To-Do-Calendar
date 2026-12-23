@@ -69,6 +69,9 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 #work .wbar i{display:block;height:100%;width:0;background:#fff;border-radius:99px;transition:width .6s}
 #w-steps{display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:.6rem}
 #w-steps:empty{display:none}
+#w-pay{display:flex;flex-wrap:wrap;gap:.1rem .8rem;width:100%;min-height:40px;align-items:center;text-align:left;border-radius:12px;padding:.35rem .7rem;margin-bottom:.6rem;background:rgba(255,255,255,.16);font-size:.9rem}
+#w-pay[hidden]{display:none}
+#work.off #w-pay{background:var(--soft)}
 #w-steps span{font-size:.8rem;font-weight:600;border-radius:99px;padding:.15rem .65rem;background:rgba(255,255,255,.16)}
 #w-steps span.now{background:#fff;color:var(--hot2)}
 #w-steps span.done{opacity:.7}
@@ -291,6 +294,7 @@ main{display:grid}
 #list.ordering .gh,#list.ordering .fin,#list.ordering .stw,#list.ordering .row.done{display:none}
 #list{overflow:hidden}#list.ordering{overflow:visible}
 #list.ordering{user-select:none;-webkit-user-select:none}
+.tlb.lift{z-index:5;box-shadow:0 8px 22px rgba(0,0,0,.3);touch-action:none}
 .row.lift{background:var(--soft);border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.22);z-index:2}
 .pick1{display:grid;gap:.25rem;background:var(--card);border-radius:18px;padding:1rem 1.1rem;box-shadow:0 0 0 1px var(--line)}
 .pick1 b{font-size:1.35rem;line-height:1.25;overflow-wrap:anywhere}.pick1 small{color:var(--mute);font-size:.9rem}
@@ -388,6 +392,23 @@ main{display:grid}
 .big div{background:var(--soft);border-radius:14px;padding:.75rem}
 .big b{display:block;font-size:2rem;font-weight:800;line-height:1.1;color:var(--hot)}
 .big span{font-size:.85rem;color:var(--mute)}
+.payr{margin:0}
+.hab{padding:.7rem 0}.hab+.hab{border-top:1px solid var(--line)}
+.habh{display:flex;justify-content:space-between;gap:.6rem;align-items:baseline}.habh b{min-width:0;overflow-wrap:anywhere}.habh span{font-size:.85rem;color:var(--mute);white-space:nowrap}
+.hab7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:.35rem 0}
+.hab7>*{display:grid;justify-items:center;gap:.25rem;padding:.3rem 0;min-height:56px;color:var(--ink)}
+.hab7 small{font-size:.75rem;color:var(--mute)}
+.hc{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;box-sizing:border-box;border:2px solid var(--mute);font-style:normal;font-weight:800;font-size:.85rem}
+.hc.done{background:var(--ok);border-color:var(--ok);color:var(--card)}
+.hc.open{border-style:dashed}
+.hc.none{border:0}.hc.none::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--line)}
+.hc.later{visibility:hidden}
+.hab summary{font-size:.85rem;color:var(--mute);min-height:36px;display:list-item;padding-top:.4rem;cursor:pointer}
+.hab12{display:grid;grid-template-rows:repeat(7,18px);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;justify-items:center;margin:.4rem 0}
+.hab12 .hc{width:18px;height:18px;border-width:1.5px;font-size:.62rem}
+.bkrow{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-height:52px}.bkrow+.bkrow{border-top:1px solid var(--line)}
+.bkrow small{display:block;color:var(--mute);font-size:.82rem}
+.pbtn .btn{flex:1}
 .bars{display:grid;gap:.35rem}
 .bar{display:grid;grid-template-columns:5.5rem minmax(0,1fr) 2.2rem;gap:.5rem;align-items:center;font-size:.85rem}
 .bar div{height:.9rem;border-radius:4px;background:var(--line);overflow:hidden}
@@ -454,6 +475,7 @@ main{display:grid}
       <b id="w-time" class="num"></b>
       <div class="wbar"><i id="w-bar"></i></div>
       <div id="w-steps"></div>
+      <button id="w-pay" data-ta="payTap" aria-label="Show or hide the amount" hidden></button>
       <div class="wa"><span id="w-sub" class="num"></span><span class="sp"></span><button id="w-off" hidden></button><button id="w-in" hidden></button><button id="w-out" hidden></button></div>
     </div>
     <div id="w-setup" class="card" hidden><span data-t="wSetup">Count down your work hours</span><button class="btn sm pri" id="w-on" data-t="wSetupB">Turn on</button><button class="ib" id="w-nohint" data-ta="cancel" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
@@ -601,6 +623,7 @@ main{display:grid}
   </div>
   <div class="panel" id="p-set" hidden></div>
   <div class="panel" id="p-list" hidden></div>
+  <div class="panel" id="p-paste" hidden></div>
   <div class="panel" id="p-now" hidden></div>
   <div class="panel" id="p-plan" hidden></div>
   <div class="panel" id="p-stats" hidden></div>

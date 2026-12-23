@@ -7,6 +7,19 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Pay, habits, lists and daily backups (2.0.13)
+- **Pay:** *Settings > Work hours > Pay*. Set an hourly, daily or monthly amount ($ or ៛) and the payday. The work card then counts
+  what you earned today and this month while you work, and the days to payday. Tap the amount to hide it. It is an estimate from the
+  work hours: a short day earns its share of a full day, and a monthly salary is shared over the planned hours of that month.
+  It stays on the phone: it is not in backups or in the sync.
+- **Habits:** Stats shows every repeating task with its last 7 days, streak, best streak and 12 weeks. Tap a day you forgot to tick.
+- **Add many tasks:** paste a list into quick add, share one into the app, or use the list menu. One line is one task (bullets and
+  numbers are removed, days and times are understood), or make one task with steps.
+- **Daily backups:** a copy of the tasks for each of the last 8 days the app was used. *Settings > Backup & sync > Go back* restores one;
+  newer tasks go to the trash. The copies are lost when the app is uninstalled, so save a backup file too.
+- **Slide tasks on the Day view:** hold a task and move it to change its time in steps of 15 minutes.
+- **Stretch and water reminders** during work hours: *Settings > Work hours*.
+
 ## Day planner (2.0.12)
 - **Plan my day:** gives today's (or tomorrow's) tasks a time in your free hours, most important first. Tasks in the
   Work list go inside your work hours, all others outside them, around tasks that already have a time and your travel.

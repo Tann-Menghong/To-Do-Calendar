@@ -57,7 +57,8 @@ const workText = (kind, p, next) => ({
   go: { title: t('wRemGo'), text: t('wRemGoT', { t: clock(p.start), n: I.num(S.workTravel | 0) }) },
   back: { title: t('wRemBack'), text: t('wRemBackT', { t: clock(p.start) }) },
   break: { title: t('wRemBreak'), text: next ? t('wRemBreakT', { t: clock(next.start) }) : '' },
-  end: { title: t('wRemOut'), text: t('wRemOutT') }
+  end: { title: t('wRemOut'), text: t('wRemOutT') },
+  rest: { title: t('wRest'), text: t('wRestT') }
 }[kind]);
 /* Morning summary: that day's work hours (or why it is off), then its tasks. */
 /* eve: the evening preview of day k (tomorrow), which also goes out when k has work but no tasks. */
@@ -216,7 +217,24 @@ function renderWork(now) {
   const canOff = w.phase === 'before' && w.p.k === today && !Object.keys((S.workLog || {})[today] || {}).length;
   bf.hidden = !(canOff || (w.phase === 'next' && offNow));
   bf.textContent = canOff ? t('wOffToday') : t('wWorkToday');
+  renderPay(now);
   bi.textContent = t('wStart'); bo.textContent = w.phase === 'work' && !w.last ? t('wBreakNow') : t('wLeave');
+}
+const money = v => S.payCur === '៛' ? I.num(Math.floor(v).toLocaleString('en-US')) + ' ៛' : '$' + I.num((Math.floor(v * 100 + 1e-6) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+let payPast = {};                                    // the month up to yesterday: worked out once a minute, today every second
+function monthPay(now) {
+  const today = L.todayKey(now), first = today.slice(0, 8) + '01', id = today + Math.floor(now / 60000);
+  if (payPast.id !== id || payPast.log !== S.workLog || payPast.rate !== S.payType + S.payRate) payPast = { id, log: S.workLog, rate: S.payType + S.payRate, v: today === first ? 0 : L.earned(S, first, L.addDays(today, -1), now) };
+  return payPast.v + L.earned(S, today, today, now);
+}
+function renderPay(now) {
+  const b = $('#w-pay'); b.hidden = !L.payOn(S); if (b.hidden) return;
+  const today = L.todayKey(now), pd = L.nextPayday(S.payDay, today), n = pd ? L.dayDiff(today, pd) : 0, v = S.payHide ? 0 : L.earned(S, today, today, now), bits = [];
+  if (S.payHide) bits.push('••••');
+  else { if (v) bits.push(t('payToday', { m: `<b class="num">${money(v)}</b>` })); bits.push(t('payMonth', { m: `<b class="num">${money(monthPay(now))}</b>` })); }
+  if (pd) bits.push(esc(n ? t(n === 1 ? 'payIn1' : 'payIn', { n: I.num(n) }) : t('payNow')));
+  const h = '💵 ' + bits.map(x => `<span>${x}</span>`).join('');
+  if (b.innerHTML !== h) b.innerHTML = h;
 }
 function dayOffTap() {
   const today = L.todayKey(), before = { off: S.workOff, on: S.workOn };
@@ -583,7 +601,14 @@ const newDate = () => ui.view === 'day' ? ui.sel : plain() ? '' : L.todayKey();
 function quickAdd(e) {
   e.preventDefault();
   if (!$('#qa-in').value.trim()) return openEdit(null, newDate());
-  const r = quickParse();
+  const x = fromQuick(quickParse()), date = x.date;
+  store.tasks.push(x);
+  $('#qa-in').value = ''; quickPreview();
+  if (ui.view === 'day') goTo(date);
+  persist(); renderAll();
+  toast(t('added') + clashNote(x, date));
+}
+function fromQuick(r) {
   const g = guesses(r);
   let cat = r.cat || listId() || g.cat || '';
   if (r.catName) {
@@ -591,13 +616,35 @@ function quickAdd(e) {
     store.cats.push(c); cat = c.id;
   }
   const date = r.date || newDate();
-  const x = newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? g.prio ?? 1, cat, est: r.est, star: r.star || (onTasks() && ui.cat === STAR) });
-  store.tasks.push(x);
-  $('#qa-in').value = ''; quickPreview();
-  if (ui.view === 'day') goTo(date);
-  persist(); renderAll();
-  toast(t('added') + clashNote(x, date));
+  return newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? g.prio ?? 1, cat, est: r.est, star: r.star || (onTasks() && ui.cat === STAR) });
 }
+
+/* ---------- a pasted list: many tasks, or one task with steps ---------- */
+function openPaste(text) {
+  $('#p-paste').innerHTML = `<div class="ph"><h2>${esc(t('pasteT'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
+    <textarea id="pt-in" rows="8" maxlength="20000" placeholder="${esc(t('pastePh'))}" aria-label="${esc(t('pasteT'))}"></textarea>
+    <p class="note">${esc(t('pasteNote'))}</p>
+    <div class="acts pbtn"><button class="btn" data-pt="one"></button><button class="btn pri" data-pt="many"></button></div>`;
+  $('#pt-in').value = text || ''; openPanel('p-paste'); pasteUi();
+  if (!text) setTimeout(() => $('#pt-in').focus(), 60);
+}
+function pasteUi() {
+  const n = L.parseLines($('#pt-in').value).items.length, many = $('[data-pt=many]'), one = $('[data-pt=one]');
+  many.textContent = t(n === 1 ? 'pasteMany1' : 'pasteMany', { n: I.num(n) }); one.textContent = t('pasteOne');
+  many.disabled = !n; one.disabled = n < 2;
+}
+$('#p-paste').addEventListener('input', pasteUi);
+$('#p-paste').addEventListener('click', e => {
+  const b = e.target.closest('[data-pt]'); if (!b) return;
+  const r = L.parseLines($('#pt-in').value); if (!r.items.length) return;
+  if (b.dataset.pt === 'one') {
+    openEdit(null, newDate()); $('#e-title').value = r.head.slice(0, 140);
+    ui.draft.subs = r.items.map(x => ({ t: x.slice(0, 140), d: false })); subsHtml(); return;
+  }
+  const before = snapshot();
+  for (const l of r.items) store.tasks.push(fromQuick(L.parseQuick(l, Date.now(), store.cats)));
+  closeSheet(); persist(); renderAll(); withUndo(t('pastedN', { n: I.num(r.items.length) }), before);
+});
 
 /* ---------- sheets ---------- */
 function openPanel(id) {
@@ -753,6 +800,7 @@ function saveTpl() {
 /* Text shared from another app: a new task from its first line (dates and times understood), the rest in the notes. */
 function shareIn(text) {
   text = String(text || '').trim(); if (!text || !store) return;
+  if (L.parseLines(text).bullets > 1) { closeSheet(); setPage('today'); openPaste(text); return; }     // a list
   const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean), first = lines[0].slice(0, 300);
   const q = L.parseQuick(first, Date.now(), store.cats);
   closeSheet(); setPage('today');
@@ -811,7 +859,8 @@ function openList(id) {
   const done = isNew ? 0 : store.tasks.filter(x => inList(x, id) && x.kind !== 'event' && !x.repeat && x.done).length;
   $('#p-list').innerHTML = `<div class="ph"><h2>${esc(isNew ? t('newList') : listTitle())}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     ${isNew || c ? `<form class="catrow" id="l-form"><input type="color" id="l-col" value="${esc(c ? c.color : newCat('').color)}" aria-label="${esc(t('accent'))}"><input id="l-name" maxlength="30" value="${esc(catName(c))}" placeholder="${esc(t('listName'))}" aria-label="${esc(t('listName'))}" enterkeyhint="done"><button class="btn pri" id="l-save">${esc(t('save'))}</button></form>` : ''}
-    ${isNew ? '' : `<div class="sgroup"><button class="srow" data-l="share"><i class="sic" aria-hidden="true">📤</i><span class="st"><b>${esc(t('shareList'))}</b><small>${esc(t('shareListN'))}</small></span></button>
+    ${isNew ? '' : `<div class="sgroup"><button class="srow" data-l="paste"><i class="sic" aria-hidden="true">📋</i><span class="st"><b>${esc(t('pasteT'))}</b><small>${esc(t('pasteS'))}</small></span></button>
+      <button class="srow" data-l="share"><i class="sic" aria-hidden="true">📤</i><span class="st"><b>${esc(t('shareList'))}</b><small>${esc(t('shareListN'))}</small></span></button>
       ${done ? `<button class="srow" data-l="clear"><i class="sic" aria-hidden="true">🧹</i><span class="st"><b>${esc(t('clearDone'))}</b><small>${esc(t('clearDoneN', { n: I.num(done) }))}</small></span></button>` : ''}
       ${c ? `<button class="srow" data-l="del"><i class="sic" aria-hidden="true">🗑️</i><span class="st"><b>${esc(t('delList'))}</b><small>${esc(t('delListN'))}</small></span></button>` : ''}</div>`}`;
   openPanel('p-list');
@@ -829,6 +878,7 @@ $('#p-list').addEventListener('submit', e => {
 $('#p-list').addEventListener('click', e => {
   const b = e.target.closest('[data-l]'); if (!b) return;
   const id = ui.list, before = snapshot(), now = Date.now();
+  if (b.dataset.l === 'paste') { openPaste(''); return; }
   if (b.dataset.l === 'share') {
     const its = store.tasks.filter(x => inList(x, id) && x.kind !== 'event' && (x.repeat || !x.done)).sort(L.byOrder);
     if (!its.length) { toast(t('eList')); return; }
@@ -909,7 +959,7 @@ function toast(msg, undo) {
 const G = { el: null, x: 0, y: 0, mode: null, timer: 0, item: null, drop: null, kind: null };
 function gStart(e) {
   if (e.button > 0 || ui.select) return;
-  const row = e.target.closest('#list .row, #calbody .chip, #calbody .day');
+  const row = e.target.closest('#list .row, #calbody .chip, #calbody .day, #calbody .tlb');
   if (!row) return;
   G.el = row; G.x = e.clientX; G.y = e.clientY; G.mode = null; G.kind = row.classList.contains('day') ? 'day' : 'task';
   clearTimeout(G.timer);
@@ -920,10 +970,30 @@ function gStart(e) {
     if (plain() && !row.classList.contains('done')) { G.mode = 'order'; G.moved = false; row.classList.add('lift'); $('#list').classList.add('ordering'); N.vibrate(30); return; }
     if (ui.page !== 'cal') { G.mode = 'press'; ui.suppress = Date.now(); N.vibrate(25); ui.select = true; ui.picked = new Set([row.dataset.key]); renderList(); return; }
     if (!L.single(x)) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
+    if (row.classList.contains('tlb')) {
+      G.mode = 'slide'; G.item = x; G.m0 = G.m = +x.time.slice(0, 2) * 60 + +x.time.slice(3); G.y0 = e.clientY + scrollY; G.py = e.clientY; row.classList.add('lift'); N.vibrate(30); return;
+    }
     G.mode = 'drag'; G.item = x; N.vibrate(30);
     const g = $('#ghost'); g.textContent = x.title + '  ·  ' + t('dragHint'); g.hidden = false;
     g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
   }, 450);
+}
+/* Day view: the held task slides along the time line in steps of 15 minutes; near the edges the page scrolls. */
+function slideMove(y) {
+  G.py = y; const line = G.el.parentNode; if (!line) return;
+  const a = +line.dataset.a, b = a + line.offsetHeight / PX, m = G.m0 + Math.round((y + scrollY - G.y0) / PX * 4) * 15;
+  G.m = Math.max(a * 60, Math.min(b * 60 - 15, m));
+  G.el.style.top = Math.round((G.m / 60 - a) * PX) + 'px';
+  G.el.querySelector('small').textContent = I.fTime(L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60));
+  if (!G.roll) G.roll = setInterval(() => {
+    if (G.mode !== 'slide') { clearInterval(G.roll); G.roll = 0; return; }
+    const d = G.py < 110 ? -9 : G.py > innerHeight - 130 ? 9 : 0;
+    if (d) { window.scrollBy(0, d); slideMove(G.py); }
+  }, 16);
+}
+function moveTime(x, time) {
+  const before = snapshot(); x.time = time; x.snooze = {}; x.up = Date.now();
+  persist(); renderAll(); withUndo(t('movedTo', { d: I.fTime(time) }) + clashNote(x, x.date), before);
 }
 /* Own order: the held row moves through the list under the finger; near the edges the page scrolls. */
 function orderMove(y) {
@@ -951,6 +1021,7 @@ function orderEnd(save) {
 function gMove(e) {
   if (!G.el) return;
   if (G.mode === 'order') return orderMove(e.clientY);
+  if (G.mode === 'slide') return slideMove(e.clientY);
   const dx = e.clientX - G.x, dy = e.clientY - G.y;
   if (G.mode === 'drag') {
     const g = $('#ghost'); g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
@@ -975,6 +1046,10 @@ function gEnd(e) {
     if (x && dx > 90) toggle(mk(x, el.dataset.k));
     else if (x && dx < -90) trashTask(x);
   } else if (G.mode === 'order') { ui.suppress = Date.now(); orderEnd(true); }
+  else if (G.mode === 'slide') {
+    ui.suppress = Date.now(); clearInterval(G.roll); G.roll = 0;
+    if (G.m !== G.m0) moveTime(G.item, L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60)); else renderCal();
+  }
   else if (G.mode === 'drag') {
     $('#ghost').hidden = true; ui.suppress = Date.now();
     if (G.drop) { G.drop.classList.remove('drop'); moveTask(G.item, G.drop.dataset.k); }
@@ -984,8 +1059,8 @@ function gEnd(e) {
 document.addEventListener('pointerdown', gStart);
 document.addEventListener('pointermove', gMove);
 document.addEventListener('pointerup', gEnd);
-document.addEventListener('pointercancel', () => { clearTimeout(G.timer); if (G.mode === 'order') orderEnd(false); if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); } $('#ghost').hidden = true; G.el = null; G.mode = null; });
-document.addEventListener('touchmove', e => { if (G.mode === 'drag' || G.mode === 'swipe' || G.mode === 'order') e.preventDefault(); }, { passive: false });
+document.addEventListener('pointercancel', () => { clearTimeout(G.timer); if (G.mode === 'order') orderEnd(false); if (G.mode === 'slide') { clearInterval(G.roll); G.roll = 0; renderCal(); } if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); } $('#ghost').hidden = true; G.el = null; G.mode = null; });
+document.addEventListener('touchmove', e => { if (G.mode === 'drag' || G.mode === 'swipe' || G.mode === 'order' || G.mode === 'slide') e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => { if (e.target.closest('#list, #calbody')) e.preventDefault(); });
 const suppressed = () => Date.now() - ui.suppress < 400;
 
@@ -993,7 +1068,7 @@ const suppressed = () => Date.now() - ui.suppress < 400;
 let cx = null, cy = null;
 $('#calbody').addEventListener('touchstart', e => { cx = e.touches[0].clientX; cy = e.touches[0].clientY; }, { passive: true });
 $('#calbody').addEventListener('touchend', e => {
-  if (cx == null || G.mode === 'drag') return;
+  if (cx == null || G.mode === 'drag' || G.mode === 'slide' || suppressed()) return;
   const dx = e.changedTouches[0].clientX - cx, dy = e.changedTouches[0].clientY - cy; cx = null;
   if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { ui.suppress = Date.now(); calNav(dx < 0 ? 1 : -1); }
 }, { passive: true });
@@ -1048,12 +1123,30 @@ function openStats() {
   $('#p-stats').innerHTML = `<div class="ph"><h2>${esc(t('stats'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     <div class="big"><div><b class="num">${I.num(s.thisWeek)}</b><span>${esc(t('doneWeek'))}</span></div><div><b class="num">${I.num(s.streak)}</b><span>${esc(t('streak'))}</span></div>
     <div><b class="num">${I.num(s.onTime)}%</b><span>${esc(t('onTime'))}</span></div><div><b class="num">${I.num(s.focusWeek)}</b><span>${esc(t('focusWeek'))} (${esc(t('minutesW'))})</span></div></div>
+    ${habitsHtml()}
     ${workReportHtml()}
     <div class="sec"><h3>${esc(t('weeksTitle'))}</h3><div class="bars">${s.weeks.map(w => `<div class="bar"><span>${esc(I.fDate(w.start, { month: 'short', day: 'numeric' }))}</span><div><i style="width:${100 * w.n / max}%"></i></div><b class="num">${I.num(w.n)}</b></div>`).join('')}</div></div>
     ${cats.length ? `<div class="sec"><h3>${esc(t('byCat'))}</h3><div class="bars">${cats.map(([id, n]) => { const c = catOf(id); return `<div class="bar"><span>${esc(c ? catName(c) : t('noCat'))}</span><div><i style="width:${100 * n / cmax}%;${c ? 'background:' + esc(c.color) : ''}"></i></div><b class="num">${I.num(n)}</b></div>`; }).join('')}</div></div>` : ''}
     <p class="note">${esc(t('totalDone', { n: s.total }))}</p>`;
   openPanel('p-stats');
 }
+
+/* Habits: the last 7 days (tap one you forgot to tick), and 12 weeks folded away. A tick or an empty ring, never colour alone. */
+const HAB = { done: ['✓', 'habDone'], miss: ['', 'habMiss'], open: ['', 'habOpen'], none: ['', 'habNone'], later: ['', 'habNone'] };
+function habitsHtml() {
+  const list = L.habits(store, L.todayKey()), day = (k, o) => I.fDate(k, o), tip = c => day(c.k, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t(HAB[c.s][1]);
+  return `<div class="sec"><h3>🔥 ${esc(t('habT'))}</h3>${list.length ? list.map(h => `<div class="hab"><div class="habh"><b>${esc(h.title)}</b><span class="num">${h.streak ? '🔥 ' + I.num(h.streak) + ' · ' : ''}${esc(t('habBest', { n: I.num(h.best) }))}</span></div>
+    <div class="hab7">${h.week.map(c => { const in_ = `<small>${esc(day(c.k, { weekday: 'short' }))}</small><i class="hc ${c.s}">${HAB[c.s][0]}</i>`; return c.s === 'none' ? `<span title="${esc(tip(c))}">${in_}</span>` : `<button data-hab="${esc(h.id)}" data-k="${c.k}" aria-pressed="${c.s === 'done'}" aria-label="${esc(h.title + ', ' + tip(c))}">${in_}</button>`; }).join('')}</div>
+    <details${(ui.habOpen || (ui.habOpen = new Set())).has(h.id) ? ' open' : ''} data-hid="${esc(h.id)}"><summary>${esc(t('habRate', { a: I.num(h.done), b: I.num(h.due), d: I.num(30) }))}</summary><div class="hab12">${h.grid.map(c => `<i class="hc ${c.s}" title="${esc(tip(c))}">${HAB[c.s][0]}</i>`).join('')}</div>
+    <p class="hint">${esc(t('habKey', { w: I.num(12) }))}</p></details></div>`).join('') + `<p class="note">${esc(t('habNote'))}</p>` : `<p class="note">${esc(t('habEmpty'))}</p>`}</div>`;
+}
+$('#p-stats').addEventListener('toggle', e => { const id = e.target.dataset.hid; if (id) e.target.open ? ui.habOpen.add(id) : ui.habOpen.delete(id); }, true);
+$('#p-stats').addEventListener('click', e => {
+  const b = e.target.closest('[data-hab]'), x = b && byId(b.dataset.hab); if (!x) return;
+  const k = b.dataset.k, now = Date.now(), on = !L.isDone(x, k), again = () => { const y = $('#p-stats').scrollTop; openStats(); $('#p-stats').scrollTop = y; };
+  setDone(x, k, on, k === L.todayKey(now) ? now : L.hm(L.pk(k), x.time || '12:00').getTime());
+  N.vibrate(20); persist(); renderAll(); again();
+});
 
 function workReportHtml() {
   if (!S.work) return '';
@@ -1072,6 +1165,7 @@ function workReportHtml() {
     <div><b class="num">${esc(dur(mo.worked))}</b><span>${esc(t('wrMonth', { n: I.num(mo.days) }))}</span></div>
     <div><b class="num">${I.num(mo.late)}</b><span>${esc(t('wrLate'))}</span></div>
     <div><b class="num">${esc(mo.over ? '+' + dur(mo.over) : dur(0))}</b><span>${esc(t('wrOver'))}</span></div></div>
+    ${L.payOn(S) && !S.payHide ? `<p class="payr">💵 ${t('payWeek', { m: `<b class="num">${money(L.earned(S, ws, L.addDays(ws, 6), now))}</b>` })} · ${t('payMonth', { m: `<b class="num">${money(monthPay(now))}</b>` })}</p>` : ''}
     <div class="bars wbars">${rows}</div><p class="note">${esc(t('wrNote'))}</p></div>`;
 }
 
@@ -1154,9 +1248,13 @@ function settingsPage(id, st, ai) {
         + card(t('cDaysOff'), sw('workHol', t('wHolOff')) + nextHolNote()
           + `<div class="fl"><span>${esc(t('wDaysOff'))}</span><div class="chips">${L.pruneDays(S.workOff, L.todayKey()).filter(k => k >= L.todayKey()).map(k => `<button data-woffdel="${k}" aria-label="${esc(t('del'))}">${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))} ✕</button>`).join('') || `<span class="note">${esc(t('wNoDaysOff'))}</span>`}</div></div>
     <label><span>${esc(t('wAddOff'))}</span><input type="date" id="s-woff" min="${L.todayKey()}"></label>`)
+        + card(t('cPay'), sel('payType', t('payType'), [['', t('off')], ['hour', t('payHour')], ['day', t('payDay_')], ['month', t('payMon')]])
+          + (S.payType ? `<div class="row2"><label><span>${esc(t('payRate'))}</span><input type="number" inputmode="decimal" min="0" step="any" data-set="payRate" value="${esc(S.payRate || '')}"></label>${sel('payCur', t('payCur'), [['$', '$ USD'], ['៛', '៛ KHR']])}</div>`
+            + sel('payDay', t('payDayL'), [[0, t('off')], ...Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? t('payLast') : I.num(i + 1)])]) : '')
+          + `<p class="hint">${esc(t('payHint'))}</p>`)
         + card(t('cTravel'), sel('workTravel', t('wTravel'), [0, 5, 10, 15, 20, 25, 30, 40, 45, 60, 90].map(m => [m, m ? mins(m) : t('off')]))
           + `<p class="hint">${esc(t('wTravelHint'))}</p>`
-          + (N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? mins(m) : t('remAt')])) + sw('workWidget', t('wsWidget')) : ''));
+          + (N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? mins(m) : t('remAt')])) + sel('workBreaks', t('wBreaks'), [0, 30, 45, 60, 90, 120].map(m => [m, m ? t('everyMin', { n: I.num(m) }) : t('off')])) + sw('workWidget', t('wsWidget')) : ''));
     }
     case 'rem':
       return (N.isApp ? card(t('cCheck'), ck(t('ckNotif'), st.notif !== false, 'notif') + ck(t('ckExact'), st.exact !== false, 'exact') + ck(t('ckBatt'), st.battery !== false, 'battery') + ck(t('ckFull'), st.fullscreen !== false, 'fullscreen')
@@ -1199,6 +1297,7 @@ function settingsPage(id, st, ai) {
     ${N.isWeb ? '' : `<p class="note">${esc(t('pcHelp'))}</p>`}`);
     case 'data':
       return card(t('sData'), `<div class="acts"><button class="btn sm" data-act="backup">${esc(t('backup'))}</button><button class="btn sm" data-act="restore">${esc(t('restore'))}</button></div><p class="note">${esc(t('backupNote'))}</p>`)
+        + card(t('bkT'), `<p class="note">${esc(t('bkNote'))}</p>` + N.backups().map(b => { const [, k, bef, n] = /^([\d-]{10})(b?)_(\d+)$/.exec(b) || []; return k ? `<div class="bkrow"><span><b>${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))}</b><small>${esc((bef ? t('bkBefore') + ' · ' : '') + t(n === '1' ? 'bkN1' : 'bkN', { n: I.num(n) }))}</small></span><button class="btn sm" data-bk="${esc(b)}">${esc(t('bkGo'))}</button></div>` : ''; }).join(''))
         + card(t('cMove'), `<div class="acts"><button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button><button class="btn sm" data-act="gt">${esc(t('importGt'))}</button></div><p class="note">${esc(t('gtNote'))}</p>`)
         + card(t('trash'), `<button class="srow in" data-act="trash"><i class="sic" aria-hidden="true">🗑️</i><span class="st"><b>${esc(t('trash'))}</b><small>${esc(t('nInTrash', { n: I.num(store.tasks.filter(x => x.deleted).length) }))}</small></span>${CHEV}</button>`)
         + (N.isWeb ? '' : card(t('sSync'), sw('autoSync', t('autoSync')) + `<p class="note">${esc(t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync)) + ' ' + I.fClock(new Date(S.lastSync)) : t('never') }))}</p>
@@ -1251,7 +1350,7 @@ function nextHolNote() {
   return '';
 }
 function openSettings(sp) { ui.sp = sp || ''; renderSettings(); openPanel('p-set'); }
-const SET_NUM = new Set(['workTravel', 'workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
+const SET_NUM = new Set(['payRate', 'payDay', 'workBreaks', 'workTravel', 'workAhead', 'weekStart', 'size', 'snoozeMin', 'focusWork', 'focusBreak']);
 $('#p-set').addEventListener('change', e => {
   const el = e.target, k = el.dataset.set;
   if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
@@ -1271,13 +1370,15 @@ $('#p-set').addEventListener('change', e => {
   S[k] = el.type === 'checkbox' ? el.checked : SET_NUM.has(k) ? +el.value : el.value.trim();
   if (k === 'pcUrl' || k === 'pcKey') window.AI.ping(true);
   persist();
-  if (k.startsWith('work')) renderHero(Date.now());
+  if (k.startsWith('work') || k.startsWith('pay')) renderHero(Date.now());
+  if (k === 'payType') renderSettings();
   if (['lang', 'khNum', 'theme', 'size', 'weekStart', 'holidays'].includes(k)) { applyTheme(); applyText(); ui.heroKey = null; renderAll(); renderSettings(); }
 });
 $('#p-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.sp != null) { ui.sp = b.dataset.sp; renderSettings(); $('#p-set').scrollTop = 0; return; }
   const pick = (k, v) => { S[k] = v; persist(); applyTheme(); applyText(); ui.heroKey = null; renderAll(); renderSettings(); };
+  if (b.dataset.bk) return goBackTo(b.dataset.bk);
   if (b.dataset.thm) return pick('theme', b.dataset.thm);
   if (b.dataset.tsz) return pick('size', +b.dataset.tsz);
   if (b.dataset.lng) return pick('lang', b.dataset.lng);
@@ -1358,6 +1459,21 @@ async function settingsAction(act) {
 }
 
 /* ---------- PC sync ---------- */
+/* A copy of the tasks once a day, kept on the phone. It is made before the day's first change. */
+const backupJson = () => JSON.stringify({ app: 'todo-calendar', v: 2, tasks: store.tasks, cats: store.cats, focus: store.focus });
+const liveCount = () => store.tasks.filter(x => !x.deleted).length;
+function autoBackup() {
+  const k = L.todayKey(), n = liveCount();
+  if (n && !N.backups().some(b => b.startsWith(k + '_'))) N.backupSave(k + '_' + n, backupJson());
+}
+function goBackTo(name) {
+  let j; try { j = JSON.parse(N.backupRead(name)); } catch (e) { }
+  if (!j || !Array.isArray(j.tasks)) { toast(t('badFile')); return; }
+  const before = snapshot(), n = liveCount();
+  if (n) N.backupSave(L.todayKey() + 'b_' + n, backupJson());
+  Object.assign(store, L.goBack(store, j)); persist(); renderAll(); renderSettings();
+  withUndo(t('bkDone', { d: I.fDate(name.slice(0, 10), { month: 'short', day: 'numeric' }) }), before);
+}
 async function syncPC(quiet) {
   if (N.isWeb || !S.pcUrl || !S.pcKey) { if (!quiet) toast(t('syncFail', { e: t('pcAddr') })); return; }
   try {
@@ -1504,6 +1620,10 @@ function listen(cb) {
 /* ---------- events ---------- */
 $('#qa').addEventListener('submit', quickAdd);
 $('#qa-in').addEventListener('input', quickPreview);
+$('#qa-in').addEventListener('paste', e => {              // several lines: a list, not one long title
+  const s = (e.clipboardData && e.clipboardData.getData('text')) || '';
+  if (L.parseLines(s).items.length > 1) { e.preventDefault(); openPaste(s); }
+});
 $('#qa-mic').addEventListener('click', () => listen(txt => { $('#qa-in').value = txt; quickPreview(); $('#qa-in').focus(); }));
 $('#add').addEventListener('click', () => openEdit(null, newDate()));
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.view = b.dataset.v; if (ui.view === 'day') goTo(ui.sel); renderList(); });
@@ -1564,6 +1684,7 @@ $('#next').addEventListener('click', () => calNav(1));
 $('#todayb').addEventListener('click', () => { goTo(L.todayKey()); ui.view = 'day'; renderAll(); });
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) setPage(b.dataset.pg); });
 $('#w-on').addEventListener('click', () => { S.work = true; persist(); syncNative(); renderHero(Date.now()); toast(t('workOnT')); });
+$('#w-pay').addEventListener('click', () => { S.payHide = !S.payHide; persist(); renderHero(Date.now()); });
 $('#w-nohint').addEventListener('click', () => { S.workHint = 1; persist(); renderHero(Date.now()); });
 $('#calbody').addEventListener('click', e => {
   if (suppressed()) return;
@@ -1697,6 +1818,7 @@ if ('IntersectionObserver' in window) {
   L.purge(store);
   ui.month = firstOfMonth(ui.sel);
   applyTheme(); applyText();
+  autoBackup();
   applyInbox();
   window.AI.bind();
   setPage('today');
@@ -1706,7 +1828,7 @@ if ('IntersectionObserver' in window) {
   setInterval(() => {
     tick();
     const k = L.todayKey();
-    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; if (ui.page === 'today') goTo(k); renderAll(); syncNative(); }
+    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; autoBackup(); if (ui.page === 'today') goTo(k); renderAll(); syncNative(); }
   }, 1000);
   setInterval(() => { if (!G.mode) renderList(); }, 60000);        // not while a row is being moved
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); } });

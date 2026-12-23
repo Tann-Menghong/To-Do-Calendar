@@ -60,6 +60,32 @@ final class Bridge {
     }
     @JavascriptInterface public String load() { return prefs().getString("tasks", ""); }
     @JavascriptInterface public void save(String json) { prefs().edit().putString("tasks", json).commit(); }
+    /* Daily backups: files/backups/2026-12-23_45.json (day_tasks; "b" after the day: made before going back). The newest 8 stay. */
+    private static final java.util.regex.Pattern BK = java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2}b?_\\d{1,6}");
+    private java.io.File bkDir() { java.io.File d = new java.io.File(ctx.getFilesDir(), "backups"); d.mkdirs(); return d; }
+    private java.util.List<String> bkNames() {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        String[] fs = bkDir().list();
+        if (fs != null) for (String f : fs) if (f.endsWith(".json") && BK.matcher(f.substring(0, f.length() - 5)).matches()) l.add(f.substring(0, f.length() - 5));
+        l.sort(java.util.Collections.reverseOrder());
+        return l;
+    }
+    @JavascriptInterface public String backups() { return new org.json.JSONArray(bkNames()).toString(); }
+    @JavascriptInterface public String backupRead(String name) {
+        if (name == null || !BK.matcher(name).matches()) return "";
+        try { return new String(java.nio.file.Files.readAllBytes(new java.io.File(bkDir(), name + ".json").toPath()), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public void backupSave(String name, String json) {
+        if (name == null || json == null || !BK.matcher(name).matches()) return;
+        java.io.File tmp = new java.io.File(bkDir(), "new.tmp"), f = new java.io.File(bkDir(), name + ".json");
+        try {
+            java.nio.file.Files.write(tmp.toPath(), json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!tmp.renameTo(f)) return;                     // the old copies stay unless the new one is complete
+        } catch (Exception e) { return; }
+        String day = name.substring(0, name.indexOf('_') + 1); int n = 0;
+        for (String o : bkNames()) if (!o.equals(name) && (o.startsWith(day) || ++n >= 8)) new java.io.File(bkDir(), o + ".json").delete();
+    }
     @JavascriptInterface public String takeInbox() { return ReminderReceiver.takeInbox(ctx); }
     @JavascriptInterface public String takeShared() { return MainActivity.takeShared(); }
 
