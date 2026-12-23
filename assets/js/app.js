@@ -13,10 +13,11 @@ const ACCENTS = { // light hot, light hot2, dark hot, dark hot2
 const REM_CHOICES = [0, 5, 10, 30, 60, 120, 1440, 2880];
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const FLAG = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>';
+const STARI = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg>';
 const X = '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>';
 
 let store, S;
-const ui = { page: 'today', view: 'day', sel: L.todayKey(), month: null, cat: '', select: false, picked: new Set(), editing: null, occ: null,
+const ui = { page: 'today', view: 'day', sel: L.todayKey(), month: null, cat: '', select: false, picked: new Set(), editing: null, occ: null, subs: new Set(), fin: false, now: 0,
   draft: null, heroKey: null, heroDue: 0, lastTick: Date.now(), lastDay: L.todayKey(), awayAt: 0, panel: null, undo: null, suppress: 0, focus: null };
 
 const mk = (t, k) => ({ t, k, due: L.dueAt(t, k), done: L.isDone(t, k), key: t.id + '@' + k });
@@ -328,7 +329,7 @@ function setPage(p, k) {
   const was = ui.page; ui.page = p; document.body.dataset.page = p;
   if (p === 'today') { ui.view = 'day'; goTo(L.todayKey()); }
   else if (p === 'cal') { ui.view = 'day'; if (k) goTo(k); }
-  else if (ui.view === 'day') ui.view = 'up';
+  else if (ui.view === 'day') ui.view = 'all';
   $('#pg-title').dataset.t = PAGE_T[p]; $('#pg-title').textContent = t(PAGE_T[p]);
   $$('#nav button').forEach(b => { if (b.dataset.pg === p) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (ui.select) endSelect();
@@ -337,7 +338,15 @@ function setPage(p, k) {
 }
 
 /* ---------- list ---------- */
-const EMPTY = { day: 'eDay', up: 'eUp', late: 'eLate', all: 'eAll', done: 'eDone', events: 'eEvents' };
+/* On the Tasks page ui.cat is the open list: a list id, '' for all lists or STAR. Other pages always show every list. */
+const STAR = '*';
+const onTasks = () => ui.page === 'tasks';
+const listId = () => onTasks() && ui.cat !== STAR ? ui.cat : '';
+const query = () => onTasks() ? $('#q').value.trim() : '';
+const plain = () => onTasks() && (ui.view === 'all' || ui.view === 'none');      // views that take new undated tasks and own order
+const listTitle = () => ui.cat === STAR ? t('starred') : ui.cat && catOf(ui.cat) ? catName(catOf(ui.cat)) : t('allTasks');
+const estText = m => m % 60 === 0 ? t('uHr', { n: I.num(m / 60) }) : m < 60 ? t('uMin', { n: I.num(m) }) : t('uHr', { n: I.num(Math.floor(m / 60)) }) + ' ' + t('uMin', { n: I.num(m % 60) });
+const EMPTY = { none: 'eNone', day: 'eDay', up: 'eUp', late: 'eLate', all: 'eAll', done: 'eDone', events: 'eEvents' };
 function listItems(now) {
   const today = L.todayKey(now); let items;
   switch (ui.view) {
@@ -351,44 +360,60 @@ function listItems(now) {
         if (x.repeat) for (const k of Object.keys(x.doneOn || {})) items.push(mk(x, k)); else if (x.done) items.push(mk(x, x.date));
       }
       items.sort((a, b) => b.due - a.due); items = items.slice(0, 300); break;
-    default: items = live().map(x => mk(x, x.repeat ? (L.nextOcc(x, today) || x.date) : x.date));
+    case 'none': items = live().filter(x => !x.date).map(x => mk(x, '')); break;
+    default: items = live().filter(x => x.kind !== 'event' || L.nextOcc(x, today)).map(x => { const i = mk(x, L.showOcc(x, now)); if (x.repeat && x.kind !== 'event' && !L.nextOcc(x, today)) i.done = true; return i; });   // a repeat that has ended counts as finished
   }
-  const q = $('#q').value.trim().toLowerCase();
+  const q = query().toLowerCase();
   if (q) items = items.filter(i => (i.t.title + ' ' + (i.t.notes || '') + ' ' + i.t.subs.map(s => s.t).join(' ')).toLowerCase().includes(q));
-  if (ui.cat) items = items.filter(i => i.t.cat === ui.cat);
+  if (onTasks() && ui.cat) items = items.filter(i => ui.cat === STAR ? i.t.star : i.t.cat === ui.cat);
   if (ui.view !== 'done') {
-    const s = S.sort;
-    items.sort((a, b) => (a.done - b.done) || (s === 'prio' ? b.t.prio - a.t.prio || a.due - b.due : s === 'name' ? a.t.title.localeCompare(b.t.title) : a.due - b.due));
+    const s = S.sort === 'my' && !plain() ? 'time' : S.sort;       // own order belongs to the lists
+    items.sort((a, b) => (a.done - b.done) || (s === 'my' ? L.byOrder(a.t, b.t) : s === 'prio' ? b.t.prio - a.t.prio || a.due - b.due : s === 'name' ? a.t.title.localeCompare(b.t.title) : a.due - b.due || L.byOrder(a.t, b.t)));
   }
   return items;
 }
 function rowHtml(i, now) {
   const x = i.t, ev = x.kind === 'event', late = L.isLate(i, now), c = catOf(x.cat);
   const missed = !i.done && !ev && x.repeat && i.due < now && !late;
-  const meta = [ui.view === 'day' ? I.fTime(x.time) : I.fDate(i.k) + ' · ' + I.fTime(x.time)];
+  const meta = !i.k ? [] : [ui.view === 'day' ? I.fTime(x.time) : I.fDate(i.k) + (x.time ? ' · ' + I.fTime(x.time) : '')];
+  if (x.est) meta.push('⏱ ' + estText(x.est));
   if (x.repeat) { meta.push(I.repeatLabel(x.repeat)); const s = ev ? 0 : L.habitStreak(x, L.todayKey(now)); if (s >= 2) meta.push('🔥 ' + I.num(s)); }
-  if (x.subs.length) meta.push(t('doneOf', { a: x.subs.filter(s => s.d).length, b: x.subs.length }));
   if (x.notes) meta.push(x.notes.split('\n')[0].slice(0, 60));
+  const open = !i.done && x.subs.length > 0 && !ui.select && (ui.subs.has(x.id) !== onTasks());   // steps show on Tasks, fold on other pages; a tap flips it
+  const steps = x.subs.length ? `<button class="stp num" data-steps aria-expanded="${open}" aria-label="${esc(t('fSubs'))}">${esc(I.num(x.subs.filter(s => s.d).length) + '/' + I.num(x.subs.length))}<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>` : '';
   return `<li class="row${i.done ? ' done' : ''} p${x.prio}" data-id="${esc(x.id)}" data-k="${i.k}" data-key="${esc(i.key)}">
     ${ui.select ? `<button class="pick" aria-pressed="${ui.picked.has(i.key)}" aria-label="${esc(t('select'))}"><i>${CHECK}</i></button>` : ''}
     <button class="chk${ev ? ' ev' : ''}" aria-label="${esc(ev ? t('kindEvent') : i.done ? t('tUp') : t('complete'))}"><i>${ev ? FLAG : CHECK}</i></button>
     <button class="body"><span class="tt">${x.prio === 2 ? '<b>!</b>' : ''}${esc(x.title)}</span><span class="meta">${c ? `<i style="--c:${esc(c.color)}">${esc(catName(c))}</i>` : ''}${meta.map(m => `<span>${esc(m)}</span>`).join('')}</span></button>
-    <span class="pill num${missed ? ' ms' : ''}" data-due="${i.due}" data-done="${i.done ? 1 : 0}" data-missed="${missed ? 1 : 0}"></span></li>`;
+    <span class="pill num${missed ? ' ms' : ''}" data-due="${i.due}" data-done="${i.done ? 1 : 0}" data-missed="${missed ? 1 : 0}"${i.k ? '' : ' hidden'}></span>${ev || ui.select ? '' : `<button class="star" aria-pressed="${!!x.star}" aria-label="${esc(t('starW'))}">${STARI}</button>`}
+    ${steps && !i.done ? `<div class="stw">${steps}${open ? `<ul class="stl">${x.subs.map((s, n) => `<li><button data-sub="${n}" aria-pressed="${!!s.d}"><i>${CHECK}</i><span>${esc(s.t)}</span></button></li>`).join('')}</ul>` : ''}</div>` : ''}</li>`;
+}
+const GROUPS = { late: 'tLate', today: 'today', tomorrow: 'tomorrowW', week: 'gWeek', later: 'gLater', none: 'noDate' };
+function rowsHtml(items, now) {
+  if (!onTasks() || S.sort !== 'time' || (ui.view !== 'all' && ui.view !== 'up')) return items.map(i => rowHtml(i, now)).join('');
+  let g = '';
+  return items.map(i => { const k = L.groupOf(i, now), head = k === g ? '' : `<li class="gh ${k}">${esc(t(GROUPS[k]))}</li>`; g = k; return head + rowHtml(i, now); }).join('');
 }
 function renderList() {
-  const now = Date.now(), items = listItems(now);
+  const now = Date.now(); let items = listItems(now), fin = [];
+  if (plain()) { fin = items.filter(i => i.done).sort((a, b) => (b.t.doneAt || 0) - (a.t.doneAt || 0)); items = items.filter(i => !i.done); }
   $$('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === ui.view));
   const lateN = L.lateList(store.tasks, now).length;
   $('#tab-late').innerHTML = esc(t('tLate')) + (lateN ? `<em>${I.num(lateN)}</em>` : '');
-  $('#cats').innerHTML = store.cats.length ? `<button data-c="" aria-pressed="${!ui.cat}">${esc(t('allCats'))}</button>` +
-    store.cats.map(c => `<button data-c="${esc(c.id)}" aria-pressed="${ui.cat === c.id}"><i style="background:${esc(c.color)}"></i>${esc(catName(c))}</button>`).join('') : '';
+  const left = {}; for (const x of store.tasks) if (!x.deleted && x.kind !== 'event' && (x.repeat || !x.done)) left[x.cat] = (left[x.cat] || 0) + 1;
+  $('#cats').innerHTML = `<button data-c="${STAR}" aria-pressed="${ui.cat === STAR}" aria-label="${esc(t('starred'))}">${STARI}</button><button data-c="" aria-pressed="${!ui.cat}">${esc(t('allTasks'))}</button>` +
+    store.cats.map(c => `<button data-c="${esc(c.id)}" aria-pressed="${ui.cat === c.id}"><i style="background:${esc(c.color)}"></i>${esc(catName(c))}${left[c.id] ? `<small class="num">${I.num(left[c.id])}</small>` : ''}</button>`).join('') +
+    `<button data-newlist>+ ${esc(t('newList'))}</button>`;
   $('#lh').textContent = ui.page === 'today' ? t('todayTasks') : ui.view === 'day' ? I.fDate(ui.sel, { weekday: 'long', month: 'long', day: 'numeric' }) :
-    t({ up: 'tUp', late: 'tLate', all: 'tAll', done: 'tDone', events: 'tEvents' }[ui.view]);
+    listTitle();
+  const pl = ui.page === 'today' ? L.planLoad(store.tasks, L.todayKey(now), now) : { min: 0 };
+  $('#lplan').textContent = pl.min ? '⏱ ' + t('planned', { t: estText(pl.min) }) : '';
   $('#hol').textContent = ui.view === 'day' ? hol(ui.sel) : '';
   $('#sort').value = S.sort;
   $('#selb').setAttribute('aria-pressed', ui.select);
-  $('#list').innerHTML = items.length ? items.map(i => rowHtml(i, now)).join('') :
-    `<li class="empty">${esc($('#q').value.trim() ? t('noMatch') : t(ui.page === 'today' ? 'eToday' : EMPTY[ui.view]))}</li>`;
+  const empty = query() ? 'noMatch' : ui.page === 'today' ? 'eToday' : onTasks() && ui.cat === STAR ? 'eStar' : plain() && fin.length ? 'eAllDone' : ui.view === 'all' && ui.cat ? 'eList' : EMPTY[ui.view];
+  $('#list').innerHTML = (items.length ? rowsHtml(items, now) : `<li class="empty">${esc(t(empty))}</li>`) +
+    (fin.length ? `<li class="fin"><button data-fin aria-expanded="${!!ui.fin}">${esc(t('completedN', { n: I.num(fin.length) }))}<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></li>` + (ui.fin ? fin.slice(0, 100).map(i => rowHtml(i, now)).join('') : '') : '');
   renderTips(now);
   renderBulk();
   tick(true);
@@ -398,7 +423,7 @@ function renderList() {
 const hh = h => I.fTime(L.pad(h) + ':00');
 function renderTips(now) {
   const box = $('#tips'), today = L.todayKey(now);
-  const show = S.tips && ui.view === 'day' && ui.sel === today && S.tipsOff !== today && !ui.select && !$('#q').value.trim();
+  const show = S.tips && ui.view === 'day' && ui.sel === today && S.tipsOff !== today && !ui.select;
   const ins = show ? L.insights(store, now) : [];
   box.hidden = !ins.length; if (!ins.length) { box.innerHTML = ''; return; }
   const line = x => {
@@ -456,7 +481,7 @@ function timesUp() {
 
 /* ---------- actions on tasks ---------- */
 function setDone(x, k, on, at) {
-  if (x.repeat) { if (on) x.doneOn[k] = at || Date.now(); else delete x.doneOn[k]; }
+  if (x.repeat) { if (on) { x.doneOn[k] = at || Date.now(); x.subs.forEach(s => { s.d = false; }); } else delete x.doneOn[k]; }   // next time starts with fresh steps
   else { x.done = on; x.doneAt = on ? (at || Date.now()) : 0; }
   if (on && x.snooze) delete x.snooze[k];
   x.up = Date.now();
@@ -498,10 +523,12 @@ function quickPreview() {
   const v = $('#qa-in').value.trim();
   if (!v) { $('#qa-prev').innerHTML = ''; return; }
   const r = quickParse(), bits = [];
-  if (r.date) bits.push(I.fDate(r.date));
+  if (r.star) bits.push('★');
+  if (r.date) bits.push(I.fDate(r.date)); else if (plain()) bits.push(t('noDate'));
   if (r.time) bits.push(I.fTime(r.time));
   if (r.repeat) bits.push(I.repeatLabel(r.repeat));
-  const g = guesses(r);
+  if (r.est) bits.push('⏱ ' + estText(r.est));
+  const g = listId() ? { cat: '', prio: guesses(r).prio } : guesses(r);
   if (r.cat) bits.push('#' + catName(catOf(r.cat)));
   if (r.catName) bits.push('#' + r.catName);
   if (g.cat) bits.push('✨ #' + catName(catOf(g.cat)));
@@ -518,18 +545,20 @@ function clashNote(x, k) {
   const c = L.clashes(store.tasks, x, k);
   return c.length ? ' · ' + t('clash', { x: c[0].title, time: I.fTime(c[0].time) }) : '';
 }
+/* Date for a new task: the open day, no date in a list, else today. */
+const newDate = () => ui.view === 'day' ? ui.sel : plain() ? '' : L.todayKey();
 function quickAdd(e) {
   e.preventDefault();
-  if (!$('#qa-in').value.trim()) return openEdit(null, ui.sel);
+  if (!$('#qa-in').value.trim()) return openEdit(null, newDate());
   const r = quickParse();
   const g = guesses(r);
-  let cat = r.cat || g.cat || '';
+  let cat = r.cat || listId() || g.cat || '';
   if (r.catName) {
     const c = { id: L.uid(), name: r.catName, color: ['#2f6fde', '#d68a00', '#8b4fd6', '#d63a8a', '#1f8a8a'][store.cats.length % 5], up: Date.now() };
     store.cats.push(c); cat = c.id;
   }
-  const date = r.date || (ui.view === 'day' ? ui.sel : L.todayKey());
-  const x = newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? g.prio ?? 1, cat });
+  const date = r.date || newDate();
+  const x = newTask({ title: r.title.slice(0, 140), date, time: r.time, repeat: r.repeat, prio: r.prio ?? g.prio ?? 1, cat, est: r.est, star: r.star || (onTasks() && ui.cat === STAR) });
   store.tasks.push(x);
   $('#qa-in').value = ''; quickPreview();
   if (ui.view === 'day') goTo(date);
@@ -570,12 +599,29 @@ function repUi() {
 function kindUi() {
   const ev = ui.draft.kind === 'event';
   $$('#e-kind button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === ui.draft.kind));
+  $('#e-star').hidden = ev; dateUi();
   $('#e-h').textContent = t(ui.editing ? (ev ? 'editEvent' : 'editTask') : (ev ? 'newEvent' : 'newTask'));
 }
+/* quick dates: today, tomorrow, next Monday, or none */
+function quickDates() {
+  const td = L.todayKey(), wd = L.pk(td).getDay();
+  return [[td, 'today'], [L.addDays(td, 1), 'tomorrowW'], [L.addDays(td, ((8 - wd) % 7) || 7), 'nextMon'], ['', 'noDate']];
+}
+function dateUi() {
+  const v = $('#e-date').value, ev = ui.draft.kind === 'event', seen = new Set();
+  $('#e-dq').innerHTML = quickDates().filter(([k]) => !(ev && !k) && !seen.has(k) && seen.add(k)).map(([k, l]) => `<button type="button" data-dq="${k}" aria-pressed="${v === k}">${esc(t(l))}</button>`).join('');
+  $('#e-undated').hidden = !!v || ev;
+}
+function starUi() { $('#e-star').setAttribute('aria-pressed', !!ui.draft.star); $('#e-star').innerHTML = STARI; }
+const EST = [0, 10, 15, 30, 45, 60, 90, 120, 180, 240];
+function estUi(v = 0) {
+  const o = EST.includes(v) ? EST : [...EST, v].sort((a, b) => a - b);
+  $('#e-est').innerHTML = o.map(m => `<option value="${m}">${esc(m ? estText(m) : t('estNone'))}</option>`).join(''); $('#e-est').value = String(v);
+}
 function openEdit(x, k, kind) {
-  ui.editing = x ? x.id : null; ui.occ = k || (x && x.date) || ui.sel;
-  const base = x || newTask({ date: k || ui.sel, kind: kind || (ui.view === 'events' ? 'event' : 'task'), rems: kind === 'event' || ui.view === 'events' ? [1440] : S.rems.slice() });
-  ui.draft = { kind: base.kind, subs: base.subs.map(s => ({ t: s.t, d: !!s.d })), rems: base.rems.slice(), days: (base.repeat && base.repeat.days) || [L.pk(base.date).getDay()] };
+  ui.editing = x ? x.id : null; ui.occ = k || (x ? x.date : ui.sel);
+  const base = x || newTask({ date: k ?? ui.sel, cat: listId(), star: onTasks() && ui.cat === STAR, kind: kind || (ui.view === 'events' ? 'event' : 'task'), rems: kind === 'event' || ui.view === 'events' ? [1440] : S.rems.slice() });
+  ui.draft = { kind: base.kind, subs: base.subs.map(s => ({ t: s.t, d: !!s.d })), rems: base.rems.slice(), days: (base.repeat && base.repeat.days) || [L.pk(base.date || L.todayKey()).getDay()], star: !!base.star };
   $('#e-title').value = base.title; $('#e-date').value = base.date; $('#e-time').value = base.time;
   const r = base.repeat;
   $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
@@ -587,6 +633,7 @@ function openEdit(x, k, kind) {
   $('#e-cat').innerHTML = `<option value="">${esc(t('noCat'))}</option>` + store.cats.map(c => `<option value="${esc(c.id)}">${esc(catName(c))}</option>`).join('');
   $('#e-cat').value = base.cat || '';
   $('#e-notes').value = base.notes || ''; $('#e-sub').value = '';
+  estUi(base.est); starUi(); dateUi();
   remChips(ui.draft.rems); dayChips(ui.draft.days); subsHtml(); repUi(); kindUi(); tplChips();
   $('#e-del').hidden = !x; $$('#e-more [data-ex]').forEach(b => { b.hidden = !x; });
   openPanel('p-edit');
@@ -601,19 +648,20 @@ function readRepeat() {
 }
 function saveEdit(e) {
   e.preventDefault();
-  const title = $('#e-title').value.trim(), date = $('#e-date').value;
+  const title = $('#e-title').value.trim(); let date = $('#e-date').value;
   if (!title) { toast(t('noTitle')); $('#e-title').focus(); return; }
-  if (!L.validKey(date)) { $('#e-date').focus(); return; }
+  if (!date && (ui.draft.kind === 'event' || $('#e-time').value || $('#e-rep').value || $('#e-pin').checked)) date = L.todayKey();   // these need a day
+  if (date && !L.validKey(date)) { $('#e-date').focus(); return; }
   const before = snapshot();
   const v = { title, date, time: $('#e-time').value, kind: ui.draft.kind, repeat: readRepeat(), rems: ui.draft.rems.slice().sort((a, b) => a - b),
     nag: +$('#e-nag').value, alarm: $('#e-alarm').checked, prio: +$('#e-prio').value, cat: $('#e-cat').value,
-    subs: ui.draft.subs.filter(s => s.t.trim()), notes: $('#e-notes').value.trim(), pin: $('#e-pin').checked, up: Date.now() };
+    subs: ui.draft.subs.filter(s => s.t.trim()), notes: $('#e-notes').value.trim(), pin: $('#e-pin').checked, est: +$('#e-est').value || 0, star: ui.draft.star && ui.draft.kind !== 'event', up: Date.now() };
   if (v.pin) store.tasks.forEach(x => { if (x.pin) { x.pin = false; x.up = Date.now(); } });
   const ex = ui.editing && byId(ui.editing);
   let x = ex;
   if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; Object.assign(ex, v); }
   else { x = newTask(v); store.tasks.push(x); }
-  if (ui.view === 'day') goTo(date);
+  if (ui.view === 'day' && date) goTo(date);
   closeSheet(); persist(); renderAll();
   const cn = clashNote(x, date);
   if (ex) withUndo(t('saved') + cn, before); else toast(t('added') + cn);
@@ -625,6 +673,9 @@ function fillEdit(v) {
   if (v.title != null) $('#e-title').value = v.title;
   if (v.date && L.validKey(v.date)) $('#e-date').value = v.date;
   if (v.time != null) $('#e-time').value = v.time;
+  if ((v.time || v.repeat) && !$('#e-date').value) $('#e-date').value = L.todayKey();
+  if (v.est != null) estUi(v.est);
+  dateUi();
   if ('repeat' in v) {
     const r = v.repeat;
     $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
@@ -652,7 +703,7 @@ function saveTpl() {
   const r = readRepeat(); if (r) delete r.until;
   const v = { id: L.uid(), title, kind: ui.draft.kind, time: $('#e-time').value, repeat: r, rems: ui.draft.rems.slice().sort((a, b) => a - b),
     nag: +$('#e-nag').value, alarm: $('#e-alarm').checked, prio: +$('#e-prio').value, cat: $('#e-cat').value,
-    subs: ui.draft.subs.filter(s => s.t.trim()).map(s => ({ t: s.t.trim(), d: false })), notes: $('#e-notes').value.trim() };
+    subs: ui.draft.subs.filter(s => s.t.trim()).map(s => ({ t: s.t.trim(), d: false })), notes: $('#e-notes').value.trim(), est: +$('#e-est').value || 0 };
   S.tpl = [v, ...(S.tpl || []).filter(x => x.title.toLowerCase() !== title.toLowerCase())].slice(0, 20);
   persist(); tplChips(); N.vibrate(15); toast(t('tplSaved', { t: title }));
 }
@@ -663,7 +714,8 @@ function shareIn(text) {
   const q = L.parseQuick(first, Date.now(), store.cats);
   closeSheet(); setPage('today');
   openEdit(null, q.date || L.todayKey());
-  fillEdit({ title: (q.title || first).slice(0, 140), time: q.time || '', prio: q.prio, cat: q.cat || null,
+  if (q.star) { ui.draft.star = true; starUi(); }
+  fillEdit({ title: (q.title || first).slice(0, 140), est: q.est, time: q.time || '', prio: q.prio, cat: q.cat || null,
     repeat: q.repeat || null, notes: lines.length > 1 || first.length > 140 ? text.slice(0, 1000) : '' });
 }
 
@@ -674,7 +726,9 @@ function snooze(how) {
   let at;
   if (how === 'tm') { const d = L.hm(L.pk(L.addDays(L.todayKey(), 1)), S.allDayTime || '09:00'); at = d.getTime(); }
   else at = Date.now() + (+how) * 60000;
-  x.snooze[k] = at; x.up = Date.now();
+  if (!x.date) { const d = new Date(at); x.date = L.todayKey(at); x.time = L.pad(d.getHours()) + ':' + L.pad(d.getMinutes()); if (!x.rems.includes(0)) x.rems.push(0); }   // no date yet: this gives it one
+  else x.snooze[k] = at;
+  x.up = Date.now();
   closeSheet(); persist(); renderAll();
   const d = new Date(at);
   toast(t('snoozed', { t: (L.todayKey(at) === L.todayKey() ? '' : I.fDate(L.todayKey(at)) + ' ') + I.fClock(d) }));
@@ -682,14 +736,14 @@ function snooze(how) {
 function duplicate() {
   const x = byId(ui.editing); if (!x) return;
   const c = L.normTask(JSON.parse(JSON.stringify(x)));
-  Object.assign(c, { id: L.uid(), title: x.title, done: false, doneAt: 0, doneOn: {}, snooze: {}, pin: false, created: Date.now(), up: Date.now() });
+  Object.assign(c, { id: L.uid(), title: x.title, done: false, doneAt: 0, doneOn: {}, snooze: {}, pin: false, ord: null, created: Date.now(), up: Date.now() });
   c.subs.forEach(s => { s.d = false; });
   store.tasks.push(c); persist(); closeSheet(); renderAll(); toast(t('copied'));
   openEdit(c, c.date);
 }
 function shareTask() {
   const x = byId(ui.editing); if (!x) return;
-  const lines = [x.title, I.fDate(ui.occ || x.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' + I.fTime(x.time)];
+  const lines = [x.title]; if (x.date) lines.push(I.fDate(ui.occ || x.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' + I.fTime(x.time));
   if (x.repeat) lines.push(I.repeatLabel(x.repeat));
   if (x.subs.length) lines.push(...x.subs.map(s => (s.d ? '[x] ' : '[ ] ') + s.t));
   if (x.notes) lines.push('', x.notes);
@@ -705,6 +759,70 @@ function pickedItems() {
   return [...ui.picked].map(key => { const [id, k] = key.split('@'); const x = byId(id); return x ? mk(x, k) : null; }).filter(Boolean);
 }
 function endSelect() { ui.select = false; ui.picked.clear(); renderList(); }
+
+/* ---------- one list: name, colour, share, tidy up ---------- */
+const newCat = name => ({ id: L.uid(), name: name.slice(0, 30), color: ['#2f6fde', '#d68a00', '#8b4fd6', '#d63a8a', '#1f8a8a', '#3f8f3f'][store.cats.length % 6], up: Date.now() });
+const inList = (x, id) => !x.deleted && (id === STAR ? x.star : !id || x.cat === id);
+function openList(id) {
+  const c = id && id !== STAR ? catOf(id) : null, isNew = id === null; ui.list = id;
+  const done = isNew ? 0 : store.tasks.filter(x => inList(x, id) && x.kind !== 'event' && !x.repeat && x.done).length;
+  $('#p-list').innerHTML = `<div class="ph"><h2>${esc(isNew ? t('newList') : listTitle())}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
+    ${isNew || c ? `<form class="catrow" id="l-form"><input type="color" id="l-col" value="${esc(c ? c.color : newCat('').color)}" aria-label="${esc(t('accent'))}"><input id="l-name" maxlength="30" value="${esc(catName(c))}" placeholder="${esc(t('listName'))}" aria-label="${esc(t('listName'))}" enterkeyhint="done"><button class="btn pri" id="l-save">${esc(t('save'))}</button></form>` : ''}
+    ${isNew ? '' : `<div class="sgroup"><button class="srow" data-l="share"><i class="sic" aria-hidden="true">📤</i><span class="st"><b>${esc(t('shareList'))}</b><small>${esc(t('shareListN'))}</small></span></button>
+      ${done ? `<button class="srow" data-l="clear"><i class="sic" aria-hidden="true">🧹</i><span class="st"><b>${esc(t('clearDone'))}</b><small>${esc(t('clearDoneN', { n: I.num(done) }))}</small></span></button>` : ''}
+      ${c ? `<button class="srow" data-l="del"><i class="sic" aria-hidden="true">🗑️</i><span class="st"><b>${esc(t('delList'))}</b><small>${esc(t('delListN'))}</small></span></button>` : ''}</div>`}`;
+  openPanel('p-list');
+  if (isNew) setTimeout(() => $('#l-name').focus(), 60);
+}
+$('#p-list').addEventListener('submit', e => {
+  e.preventDefault(); const name = $('#l-name').value.trim(); if (!name) { $('#l-name').focus(); return; }
+  let c = ui.list ? catOf(ui.list) : null;
+  if (!c) { c = newCat(name); store.cats.push(c); if (S.lang === 'km') c.km = name; }
+  else if (S.lang === 'km') c.km = name; else c.name = name;
+  c.color = $('#l-col').value; c.up = Date.now(); ui.cat = c.id; if (ui.view !== 'none') ui.view = 'all';
+  closeSheet(); persist(); renderAll();
+  const b = $('#cats [aria-pressed=true]'); if (b) b.scrollIntoView({ inline: 'center', block: 'nearest' });
+});
+$('#p-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-l]'); if (!b) return;
+  const id = ui.list, before = snapshot(), now = Date.now();
+  if (b.dataset.l === 'share') {
+    const its = store.tasks.filter(x => inList(x, id) && x.kind !== 'event' && (x.repeat || !x.done)).sort(L.byOrder);
+    if (!its.length) { toast(t('eList')); return; }
+    N.share([listTitle(), ...its.map(x => '☐ ' + x.title + (x.date ? ' (' + I.fDate(L.showOcc(x)) + (x.time ? ' ' + I.fTime(x.time) : '') + ')' : '') + x.subs.map(s => '\n   ' + (s.d ? '☑ ' : '☐ ') + s.t).join(''))].join('\n')); return;
+  }
+  if (b.dataset.l === 'clear') {
+    let n = 0; for (const x of store.tasks) if (inList(x, id) && x.kind !== 'event' && !x.repeat && x.done) { x.deleted = now; x.up = now; n++; }
+    closeSheet(); persist(); renderAll(); withUndo(t('clearedN', { n: I.num(n) }), before); return;
+  }
+  const cats = store.cats.slice();
+  for (const x of store.tasks) if (x.cat === id) { x.cat = ''; x.up = now; }
+  store.cats = store.cats.filter(c => c.id !== id); ui.cat = '';
+  closeSheet(); persist(); renderAll();
+  toast(t('listGone'), () => { store.cats = cats; store.tasks = JSON.parse(before).map(L.normTask); persist(); renderAll(); });
+});
+
+/* ---------- what now? ---------- */
+const FREE = { go: 'wmGo', start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
+function openNow() {
+  const now = Date.now(), r = L.whatNow(store, now), f = r.free, n = r.list.length, x = n ? r.list[ui.now % n] : null;
+  const free = f ? t('freeFor', { t: estText(f.min), x: f.kind === 'task' ? f.title : t(FREE[f.kind]) }) + ' · ' + clock(f.at) : t('freeOpen');
+  const why = w => w === 'long' ? t('yLong', { t: estText(x.i.t.est) }) : w === 'fits' ? t('yFits', { t: estText(x.i.t.est) }) : t({ late: 'yLate', soon: 'ySoon', today: 'yToday', high: 'pHigh', star: 'starred', quick: 'yQuick' }[w]);
+  $('#p-now').innerHTML = `<div class="ph"><h2>${esc(t('whatNow'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
+    <p class="note">${esc(free)}</p>` + (x ? `<div class="pick1" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}"><b>${esc(x.i.t.title)}</b><small>${esc([x.i.k ? I.fDate(x.i.k) + (x.i.t.time ? ' · ' + I.fTime(x.i.t.time) : '') : t('noDate'), catName(catOf(x.i.t.cat))].filter(Boolean).join(' · '))}</small>
+      <div class="chips">${x.why.map(w => `<span${w === 'late' || w === 'long' ? ' class="bad"' : ''}>${esc(why(w))}</span>`).join('')}</div></div>
+    <div class="acts"><button class="btn pri" data-n="focus">${esc(t('focus'))}</button><button class="btn" data-n="done">${esc(t('complete'))}</button><button class="btn" data-n="open">${esc(t('openW'))}</button><span class="sp"></span>${n > 1 ? `<button class="btn" data-n="next">${esc(t('another'))}</button>` : ''}</div>`
+    : `<p>${esc(t('nowNone'))}</p>`);
+  openPanel('p-now');
+}
+$('#p-now').addEventListener('click', e => {
+  const b = e.target.closest('[data-n]'), p = $('#p-now .pick1'); if (!b || !p) return;
+  if (b.dataset.n === 'next') { ui.now++; openNow(); return; }
+  const x = byId(p.dataset.id); if (!x) return closeSheet();
+  if (b.dataset.n === 'focus') openFocus(x);
+  else if (b.dataset.n === 'open') openEdit(x, p.dataset.k);
+  else { closeSheet(); toggle(mk(x, p.dataset.k)); }
+});
 
 /* ---------- toast ---------- */
 let toastT = 0;
@@ -725,14 +843,40 @@ function gStart(e) {
     if (G.mode) return;
     if (G.kind === 'day') { G.mode = 'press'; N.vibrate(25); ui.suppress = Date.now(); openEdit(null, row.dataset.k); return; }
     const x = byId(row.dataset.id); if (!x) return;
+    if (plain() && !row.classList.contains('done')) { G.mode = 'order'; G.moved = false; row.classList.add('lift'); $('#list').classList.add('ordering'); N.vibrate(30); return; }
+    if (ui.page !== 'cal') { G.mode = 'press'; ui.suppress = Date.now(); N.vibrate(25); ui.select = true; ui.picked = new Set([row.dataset.key]); renderList(); return; }
     if (x.repeat) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
     G.mode = 'drag'; G.item = x; N.vibrate(30);
     const g = $('#ghost'); g.textContent = x.title + '  ·  ' + t('dragHint'); g.hidden = false;
     g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
   }, 450);
 }
+/* Own order: the held row moves through the list under the finger; near the edges the page scrolls. */
+function orderMove(y) {
+  G.py = y;
+  const box = $('#list').getBoundingClientRect(), o = document.elementFromPoint(box.left + box.width / 2, y), row = o && o.closest('#list>.row');
+  if (row && row !== G.el && !row.classList.contains('done')) {
+    const r = row.getBoundingClientRect(), after = y > r.top + r.height / 2, ref = after ? row.nextSibling : row;
+    if (ref !== G.el && !(after && row.nextElementSibling === G.el) && !(!after && row.previousElementSibling === G.el)) { row.parentNode.insertBefore(G.el, ref); G.moved = true; }
+  }
+  if (!G.roll) G.roll = setInterval(() => {
+    if (G.mode !== 'order') { clearInterval(G.roll); G.roll = 0; return; }
+    const d = G.py < 110 ? -9 : G.py > innerHeight - 130 ? 9 : 0;
+    if (d) { window.scrollBy(0, d); orderMove(G.py); }
+  }, 16);
+}
+function orderEnd(save) {
+  const el = G.el; clearInterval(G.roll); G.roll = 0;
+  el.classList.remove('lift'); $('#list').classList.remove('ordering');
+  if (!save || !G.moved) { renderList(); return; }
+  const before = snapshot(), was = S.sort, ids = [...new Set($$('#list>.row:not(.done)').map(r => r.dataset.id))];
+  L.reorder(ids.map(byId).filter(Boolean)); S.sort = 'my';
+  persist(); renderList();
+  toast(t(was === 'my' ? 'orderSaved' : 'orderOn'), () => { S.sort = was; store.tasks = JSON.parse(before).map(L.normTask); persist(); renderAll(); });
+}
 function gMove(e) {
   if (!G.el) return;
+  if (G.mode === 'order') return orderMove(e.clientY);
   const dx = e.clientX - G.x, dy = e.clientY - G.y;
   if (G.mode === 'drag') {
     const g = $('#ghost'); g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
@@ -756,7 +900,8 @@ function gEnd(e) {
     const x = byId(el.dataset.id);
     if (x && dx > 90) toggle(mk(x, el.dataset.k));
     else if (x && dx < -90) trashTask(x);
-  } else if (G.mode === 'drag') {
+  } else if (G.mode === 'order') { ui.suppress = Date.now(); orderEnd(true); }
+  else if (G.mode === 'drag') {
     $('#ghost').hidden = true; ui.suppress = Date.now();
     if (G.drop) { G.drop.classList.remove('drop'); moveTask(G.item, G.drop.dataset.k); }
   }
@@ -765,8 +910,8 @@ function gEnd(e) {
 document.addEventListener('pointerdown', gStart);
 document.addEventListener('pointermove', gMove);
 document.addEventListener('pointerup', gEnd);
-document.addEventListener('pointercancel', () => { clearTimeout(G.timer); if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); } $('#ghost').hidden = true; G.el = null; G.mode = null; });
-document.addEventListener('touchmove', e => { if (G.mode === 'drag' || G.mode === 'swipe') e.preventDefault(); }, { passive: false });
+document.addEventListener('pointercancel', () => { clearTimeout(G.timer); if (G.mode === 'order') orderEnd(false); if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); } $('#ghost').hidden = true; G.el = null; G.mode = null; });
+document.addEventListener('touchmove', e => { if (G.mode === 'drag' || G.mode === 'swipe' || G.mode === 'order') e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => { if (e.target.closest('#list, #calbody')) e.preventDefault(); });
 const suppressed = () => Date.now() - ui.suppress < 400;
 
@@ -861,7 +1006,7 @@ function openTrash() {
   const list = store.tasks.filter(x => x.deleted).sort((a, b) => b.deleted - a.deleted);
   $('#p-trash').innerHTML = `<div class="ph"><h2>${esc(t('trash'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     <p class="note">${esc(t('trashNote'))}</p>
-    ${list.length ? list.map(x => `<div class="trow"><span>${esc(x.title)}<br><small class="note">${esc(I.fDate(x.date))}</small></span><button class="btn sm" data-rest="${esc(x.id)}">${esc(t('restoreW'))}</button><button class="btn sm danger" data-kill="${esc(x.id)}">${esc(t('delForever'))}</button></div>`).join('') +
+    ${list.length ? list.map(x => `<div class="trow"><span>${esc(x.title)}<br><small class="note">${esc(x.date ? I.fDate(x.date) : t('noDate'))}</small></span><button class="btn sm" data-rest="${esc(x.id)}">${esc(t('restoreW'))}</button><button class="btn sm danger" data-kill="${esc(x.id)}">${esc(t('delForever'))}</button></div>`).join('') +
       `<button class="btn danger" data-kill="*">${esc(t('emptyTrash'))}</button>` : `<p>${esc(t('trashEmpty'))}</p>`}`;
   openPanel('p-trash');
 }
@@ -979,7 +1124,7 @@ function settingsPage(id, st, ai) {
     ${N.isWeb ? '' : `<p class="note">${esc(t('pcHelp'))}</p>`}`);
     case 'data':
       return card(t('sData'), `<div class="acts"><button class="btn sm" data-act="backup">${esc(t('backup'))}</button><button class="btn sm" data-act="restore">${esc(t('restore'))}</button></div><p class="note">${esc(t('backupNote'))}</p>`)
-        + card(t('cMove'), `<div class="acts"><button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button></div>`)
+        + card(t('cMove'), `<div class="acts"><button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button><button class="btn sm" data-act="gt">${esc(t('importGt'))}</button></div><p class="note">${esc(t('gtNote'))}</p>`)
         + card(t('trash'), `<button class="srow in" data-act="trash"><i class="sic" aria-hidden="true">🗑️</i><span class="st"><b>${esc(t('trash'))}</b><small>${esc(t('nInTrash', { n: I.num(store.tasks.filter(x => x.deleted).length) }))}</small></span>${CHEV}</button>`)
         + (N.isWeb ? '' : card(t('sSync'), sw('autoSync', t('autoSync')) + `<p class="note">${esc(t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync)) + ' ' + I.fClock(new Date(S.lastSync)) : t('never') }))}</p>
     <div class="acts"><button class="btn sm" data-act="sync">${esc(t('syncNow'))}</button></div>`));
@@ -1113,6 +1258,19 @@ async function settingsAction(act) {
       let n = 0;
       for (const ev of evs) { if (have.has(ev.title + '|' + ev.date + '|' + (ev.time || ''))) continue; store.tasks.push(newTask(Object.assign({ notes: '' }, ev))); n++; }
       persist(); renderAll(); toast(t('imported', { n })); break;
+    }
+    case 'gt': {
+      const f = await N.openFile(['application/json', 'text/plain', '*/*']);
+      const lists = L.parseGTasks(f.text);
+      if (!lists.length) throw new Error(t('badFile'));
+      const have = new Set(store.tasks.map(x => x.id)); let n = 0;
+      for (const l of lists) {
+        const add = l.tasks.filter(x => !have.has(x.id)); if (!add.length) continue;
+        let c = store.cats.find(x => [x.name, x.km].some(v => v && v.toLowerCase() === l.name.toLowerCase()));
+        if (!c && l.name) { c = newCat(l.name); store.cats.push(c); }
+        for (const x of add) { x.cat = c ? c.id : ''; store.tasks.push(x); have.add(x.id); n++; }
+      }
+      persist(); renderAll(); toast(t('importedT', { n: I.num(n) })); break;
     }
     case 'trash': openTrash(); break;
     case 'pin': setPin(); break;
@@ -1271,9 +1429,11 @@ function listen(cb) {
 $('#qa').addEventListener('submit', quickAdd);
 $('#qa-in').addEventListener('input', quickPreview);
 $('#qa-mic').addEventListener('click', () => listen(txt => { $('#qa-in').value = txt; quickPreview(); $('#qa-in').focus(); }));
-$('#add').addEventListener('click', () => openEdit(null, ui.view === 'day' ? ui.sel : L.todayKey()));
+$('#add').addEventListener('click', () => openEdit(null, newDate()));
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.view = b.dataset.v; if (ui.view === 'day') goTo(ui.sel); renderList(); });
-$('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.cat = b.dataset.c; renderList(); });
+$('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if ('newlist' in b.dataset) return openList(null); ui.cat = b.dataset.c; if (ui.view !== 'up' && ui.view !== 'none') ui.view = 'all'; renderList(); });
+$('#lmenu').addEventListener('click', () => openList(ui.cat));
+$('#now').addEventListener('click', () => { ui.now = 0; openNow(); });
 $('#q').addEventListener('input', renderList);
 $('#sort').addEventListener('change', e => { S.sort = e.target.value; persist(); renderList(); });
 $('#selb').addEventListener('click', () => { ui.select = !ui.select; ui.picked.clear(); renderList(); });
@@ -1283,10 +1443,15 @@ $('#w-off').addEventListener('click', dayOffTap);
 $('#tips').addEventListener('click', e => { const b = e.target.closest('[data-tip]'); if (b) tipAction(b); });
 $('#list').addEventListener('click', e => {
   if (suppressed()) return;
+  if (e.target.closest('[data-fin]')) { ui.fin = !ui.fin; renderList(); return; }
   const li = e.target.closest('li[data-id]'); if (!li) return;
   const x = byId(li.dataset.id); if (!x) return;
   const i = mk(x, li.dataset.k);
   if (ui.select) { ui.picked.has(i.key) ? ui.picked.delete(i.key) : ui.picked.add(i.key); renderList(); return; }
+  const sb = e.target.closest('[data-sub]');
+  if (sb) { const s = x.subs[+sb.dataset.sub]; if (s) { s.d = !s.d; x.up = Date.now(); persist(); renderList(); if (s.d) N.vibrate(12); if (x.subs.every(v => v.d)) toast(t('stepsDone')); } return; }
+  if (e.target.closest('[data-steps]')) { ui.subs.has(x.id) ? ui.subs.delete(x.id) : ui.subs.add(x.id); renderList(); return; }
+  if (e.target.closest('.star')) { x.star = !x.star; x.up = Date.now(); persist(); renderList(); N.vibrate(12); return; }
   if (e.target.closest('.chk')) toggle(i); else if (e.target.closest('.body')) openEdit(x, i.k);
 });
 $('#bk-done').addEventListener('click', () => { const before = snapshot(); pickedItems().forEach(i => setDone(i.t, i.k, true)); endSelect(); persist(); renderAll(); withUndo(t('markedDone'), before); });
@@ -1334,6 +1499,12 @@ $('#p-edit').addEventListener('submit', saveEdit);
 $('#e-kind').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; ui.draft.kind = b.dataset.k; kindUi(); });
 $('#e-rep').addEventListener('change', repUi);
 $('#e-unit').addEventListener('change', repUi);
+$('#e-dq').addEventListener('click', e => { const b = e.target.closest('[data-dq]'); if (!b) return;
+  if (!b.dataset.dq) { $('#e-time').value = ''; $('#e-rep').value = ''; repUi(); }
+  $('#e-date').value = b.dataset.dq; $('#e-date').dispatchEvent(new Event('change')); });
+$('#e-star').addEventListener('click', () => { ui.draft.star = !ui.draft.star; starUi(); });
+for (const s of ['#e-time', '#e-rep']) $(s).addEventListener('change', e => { if (e.target.value && !$('#e-date').value) { $('#e-date').value = L.todayKey(); dateUi(); } });
+$('#e-date').addEventListener('change', dateUi);
 $('#e-date').addEventListener('change', () => { if (!ui.editing && ui.draft.days.length <= 1 && L.validKey($('#e-date').value)) { ui.draft.days = [L.pk($('#e-date').value).getDay()]; dayChips(ui.draft.days); } });
 $('#e-days').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const d = +b.dataset.d, ds = ui.draft.days; ui.draft.days = ds.includes(d) ? (ds.length > 1 ? ds.filter(x => x !== d) : ds) : [...ds, d]; dayChips(ui.draft.days); });
 $('#e-rems').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; const m = +b.dataset.m, r = ui.draft.rems; ui.draft.rems = r.includes(m) ? r.filter(x => x !== m) : [...r, m]; remChips(ui.draft.rems); });

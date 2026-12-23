@@ -37,16 +37,23 @@ const DEFAULT_CATS = [
   { id: 'personal', name: 'Personal', km: 'ផ្ទាល់ខ្លួន', color: '#d63a8a' }
 ];
 
+/* A task may have no date (date ''): it waits in its list and never becomes late. FAR stands in for its due time. */
+const FAR = 8.64e15;
 function normTask(t) {
   const n = Object.assign({
     id: uid(), title: '', kind: 'task', date: todayKey(), time: '', rems: [0], nag: 0, alarm: false,
     prio: 1, cat: '', notes: '', subs: [], repeat: null, done: false, doneAt: 0, doneOn: {},
-    snooze: {}, pin: false, created: Date.now(), up: Date.now(), deleted: 0, focusMin: 0
+    snooze: {}, pin: false, created: Date.now(), up: Date.now(), deleted: 0, focusMin: 0,
+    star: false, ord: null, est: 0
   }, t);
   if (!Array.isArray(n.rems)) n.rems = [];
   if ('rem' in n) { const r = Number(n.rem); n.rems = r < 0 ? [] : [r]; delete n.rem; }
   if (!validTime(n.time)) n.time = '';
-  if (!validKey(n.date)) n.date = todayKey();
+  if (n.date === '' && n.kind !== 'event' && !n.repeat && !n.time) { n.pin = false; n.snooze = {}; }
+  else if (!validKey(n.date)) n.date = todayKey();
+  n.star = !!n.star;
+  if (typeof n.ord !== 'number' || !isFinite(n.ord)) n.ord = null;
+  n.est = Math.max(0, Math.min(1440, Math.round(+n.est) || 0));
   if (!n.doneOn || typeof n.doneOn !== 'object') n.doneOn = {};
   if (!n.snooze || typeof n.snooze !== 'object') n.snooze = {};
   if (!Array.isArray(n.subs)) n.subs = [];
@@ -115,7 +122,7 @@ function nextOcc(t, from, limit = 800) {
 }
 
 const isDone = (t, k) => t.repeat ? !!(t.doneOn && t.doneOn[k]) : !!t.done;
-const dueAt = (t, k) => (t.time ? hm(pk(k), t.time) : hm(pk(k), '23:59')).getTime() + (t.time ? 0 : 59000);
+const dueAt = (t, k) => !k ? FAR : (t.time ? hm(pk(k), t.time) : hm(pk(k), '23:59')).getTime() + (t.time ? 0 : 59000);
 const remBase = (t, k, allDay = '09:00') => hm(pk(k), t.time || allDay).getTime();
 
 function inst(t, k) { return { t, k, due: dueAt(t, k), done: isDone(t, k), key: t.id + '@' + k }; }
@@ -131,7 +138,7 @@ function isLate(i, now) {
 function upcoming(tasks, now, perRepeat = 3) {
   const today = todayKey(now), out = [];
   for (const t of tasks) {
-    if (t.deleted) continue;
+    if (t.deleted || !t.date) continue;
     if (!t.repeat) { const i = inst(t, t.date); if (!i.done && i.due >= now) out.push(i); continue; }
     let k = today;
     for (let n = 0; n < perRepeat; n++) {
@@ -276,7 +283,7 @@ function migrateWork(st) {
 function reminders(store, now, text, summary, workText) {
   const s = store.settings, out = [], today = todayKey(now), horizon = addDays(today, 21);
   for (const t of store.tasks) {
-    if (t.deleted) continue;
+    if (t.deleted || !t.date) continue;
     const ks = t.repeat ? occurrences(t, addDays(today, -1), horizon) : [t.date];
     const rems = [...new Set((t.rems || []).map(Number))].filter(r => r >= 0).sort((a, b) => b - a);
     for (const k of ks) {
@@ -346,7 +353,7 @@ function parseQuick(input, now = Date.now(), cats = []) {
   let src = khDigits(String(input || '')), low = src.toLowerCase();
   if (low.length !== src.length) low = src;               // keep offsets aligned
   const nowD = new Date(now), today = key(nowD);
-  const r = { title: '', date: null, time: '', repeat: null, prio: null, cat: null, catName: null, hits: [] };
+  const r = { title: '', date: null, time: '', repeat: null, prio: null, cat: null, catName: null, star: false, est: 0, hits: [] };
   let dayDefault = '';
   const cut = m => {
     const a = m.index, b = a + m[0].length;
@@ -365,6 +372,9 @@ function parseQuick(input, now = Date.now(), cats = []) {
   };
   const nextDow = (w, strict) => { let diff = (w - nowD.getDay() + 7) % 7; if (strict && diff === 0) diff = 7; return addDays(today, diff); };
 
+  // star ("*") and time needed ("~30m", "~2h")
+  take(/(^|\s)[*★](?=\s|$)/, () => { r.star = true; });
+  take(/(^|\s)~\s*(\d{1,3}(?:\.\d)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?|ម៉ោង|នាទី)?(?=\s|$)/, m => { r.est = Math.min(1440, Math.round(+m[2] * (/^(h|ម៉)/.test(m[3] || 'm') ? 60 : 1))); });
   // tags and priority
   take(/(^|\s)!(?:high|urgent|!|1)?(?=\s|$)/, () => { r.prio = 2; });            // "!" alone works too
   take(/(^|\s)!(?:low|3)(?=\s|$)/, () => { r.prio = 0; });
@@ -542,7 +552,8 @@ function stats(store, now = Date.now()) {
   const days = new Set(c.map(x => todayKey(x.at)));
   let streak = 0, k = days.has(today) ? today : addDays(today, -1);
   while (days.has(k)) { streak++; k = addDays(k, -1); }
-  const onTime = c.length ? Math.round(100 * c.filter(x => x.at <= x.due).length / c.length) : 0;
+  const dated = c.filter(x => x.due < FAR);                   // a task with no date cannot be early or late
+  const onTime = dated.length ? Math.round(100 * dated.filter(x => x.at <= x.due).length / dated.length) : 0;
   const byCat = {};
   for (const x of c) byCat[x.t.cat || ''] = (byCat[x.t.cat || ''] || 0) + 1;
   const focusWeek = (store.focus || []).filter(f => todayKey(f.start) >= week0).reduce((s, f) => s + (f.min || 0), 0);
@@ -656,15 +667,128 @@ function insights(store, now = Date.now(), busyMax = 5) {
   return out;
 }
 
+/* ---------- lists: own order, date groups ---------- */
+/* Own order: smaller comes first. A task that was never moved sorts by when it was made, newest on top. */
+const ordOf = t => t.ord == null ? -(t.created || 0) : t.ord;
+const byOrder = (a, b) => ordOf(a) - ordOf(b) || String(a.id).localeCompare(String(b.id));
+/* Put these tasks in this order. They share out the places they already had, so tasks that are hidden by a
+   filter keep theirs. Returns how many changed. */
+function reorder(tasks, now = Date.now()) {
+  const v = tasks.map(ordOf).sort((a, b) => a - b);
+  for (let i = 1; i < v.length; i++) if (v[i] <= v[i - 1]) v[i] = v[i - 1] + 0.01;
+  let n = 0;
+  tasks.forEach((t, i) => { if (ordOf(t) !== v[i]) { t.ord = v[i]; t.up = now; n++; } });
+  return n;
+}
+/* Which heading an open item goes under. */
+function groupOf(i, now = Date.now()) {
+  if (!i.k) return 'none';
+  const today = todayKey(now);
+  if (i.k < today || isLate(i, now)) return i.t.kind === 'event' && i.k >= today ? 'today' : 'late';
+  if (i.k === today) return 'today';
+  if (i.k === addDays(today, 1)) return 'tomorrow';
+  return i.k <= addDays(today, 7) ? 'week' : 'later';
+}
+/* The occurrence to show for a task in a list: a repeating task moves on once today's is done. */
+function showOcc(t, now = Date.now()) {
+  if (!t.repeat) return t.date;
+  const today = todayKey(now), k = nextOcc(t, today);
+  if (!k) return t.date;
+  return isDone(t, k) ? nextOcc(t, addDays(k, 1)) || k : k;
+}
+
+/* ---------- time needed and "what now?" ---------- */
+/* Minutes of work still planned on day k (for today, overdue tasks count too). */
+function planLoad(tasks, k, now = Date.now()) {
+  const seen = new Set(), items = instances(tasks, k, k).concat(k === todayKey(now) ? lateList(tasks, now) : []);
+  let min = 0, n = 0;
+  for (const i of items) {
+    if (i.done || i.t.kind === 'event' || seen.has(i.key)) continue;
+    seen.add(i.key); n++; min += i.t.est || 0;
+  }
+  return { min, n };
+}
+/* Free time from now to the next fixed thing: a work time (start, break, leave) or a task with a time.
+   null when nothing comes in the next 6 hours. */
+function freeTime(store, now = Date.now()) {
+  const c = workMarks(store.settings, now, 1).map(m => ({ at: m.at, kind: m.kind }));
+  for (const i of upcoming(store.tasks, now, 1)) if (i.t.time) c.push({ at: i.due, kind: 'task', title: i.t.title, id: i.t.id });
+  c.sort((a, b) => a.at - b.at);
+  const x = c.find(e => e.at - now >= 60000);
+  if (!x || x.at - now > 6 * 3600000) return null;
+  return Object.assign({ min: Math.floor((x.at - now) / 60000) }, x);
+}
+/* Open tasks worth doing right now, best first, each with the reasons for its place. */
+function whatNow(store, now = Date.now()) {
+  const today = todayKey(now), soon = addDays(today, 7), free = freeTime(store, now), out = [];
+  for (const t of store.tasks) {
+    if (t.deleted || t.kind === 'event' || (!t.repeat && t.done)) continue;
+    let k = t.date;
+    if (t.repeat) { if (!occursOn(t, today) || isDone(t, today)) continue; k = today; }
+    if (k > soon) continue;
+    const i = inst(t, k), why = [];
+    let s = 0;
+    if (isLate(i, now)) { s += 40; why.push('late'); }
+    else if (k === today) {
+      const m = (i.due - now) / 60000;
+      if (t.time && m <= 60) { s += 50; why.push('soon'); }
+      else if (t.time) s -= 10;                               // it has its own time later today
+      else { s += 22; why.push('today'); }
+    } else if (!k) s += 4;
+    else s += 3 - dayDiff(today, k) * 0.3;
+    if (t.prio === 2) { s += 30; why.push('high'); } else if (t.prio === 0) s -= 12;
+    if (t.star) { s += 20; why.push('star'); }
+    if (t.est && free && free.id !== t.id) {
+      if (t.est <= free.min) { s += 12; why.push('fits'); } else { s -= 45; why.push('long'); }
+    } else if (t.est && t.est <= 15) { s += 5; why.push('quick'); }
+    out.push({ i, s, why });
+  }
+  out.sort((a, b) => b.s - a.s || a.i.due - b.i.due || byOrder(a.i.t, b.i.t));
+  return { free, list: out };
+}
+
+/* ---------- import: Tasks.json from a Google Takeout export ---------- */
+/* Returns [{ name, tasks }]. Sub-tasks become steps. Ids are stable, so importing twice adds nothing twice. */
+function parseGTasks(text) {
+  let j; try { j = typeof text === 'string' ? JSON.parse(text.replace(/^\ufeff/, '')) : text; } catch (e) { return []; }
+  const lists = j && Array.isArray(j.items) ? j.items : [];
+  if (!lists.some(l => l && Array.isArray(l.items))) return [];
+  const when = x => {
+    const cur = Array.isArray(x.scheduled_time) ? x.scheduled_time.find(s => s && s.current) || x.scheduled_time[0] : null;
+    const v = String((cur && cur.start) || x.due || ''), d = v.slice(0, 10);
+    if (!validKey(d)) return { date: '', time: '' };
+    if (/^.{10}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(v)) return { date: d, time: '' };
+    const D = new Date(v); if (isNaN(D)) return { date: d, time: '' };
+    return { date: key(D), time: pad(D.getHours()) + ':' + pad(D.getMinutes()) };
+  };
+  const ms = v => { const n = Date.parse(v || ''); return isNaN(n) ? 0 : n; };
+  return lists.filter(l => l && Array.isArray(l.items)).map(l => {
+    const items = l.items.filter(x => x && x.id && !x.deleted && String(x.title || '').trim()), ids = new Set(items.map(x => x.id)), top = new Map();
+    for (const x of items) {
+      if (x.parent && ids.has(x.parent)) continue;
+      const w = when(x), done = x.status === 'completed', at = ms(x.completed) || ms(x.updated);
+      top.set(x.id, normTask({ id: 'gt-' + x.id, title: String(x.title).trim().slice(0, 140), notes: String(x.notes || '').trim().slice(0, 1000),
+        date: w.date, time: w.time, rems: w.date ? [0] : [], star: !!x.starred, done, doneAt: done ? at || 1 : 0,
+        created: ms(x.created) || ms(x.updated) || Date.now(), up: Date.now() }));
+    }
+    const root = x => { for (let i = 0; i < 9 && x && !top.has(x.id); i++) x = items.find(y => y.id === x.parent); return x && top.get(x.id); };
+    for (const x of items) {
+      if (top.has(x.id)) continue;
+      const p = root(x); if (p) p.subs.push({ t: String(x.title).trim().slice(0, 140), d: x.status === 'completed' });
+    }
+    return { name: String(l.title || '').trim().slice(0, 30), tasks: [...top.values()] };
+  }).filter(l => l.tasks.length);
+}
+
 /* ---------- csv ---------- */
 function csv(store, label) {
   const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
-  const rows = [['Title', 'Type', 'Date', 'Time', 'Repeat', 'Priority', 'Category', 'Done', 'Notes']];
+  const rows = [['Title', 'Type', 'Date', 'Time', 'Repeat', 'Priority', 'List', 'Done', 'Notes', 'Starred', 'Minutes needed']];
   for (const t of store.tasks) {
     if (t.deleted) continue;
     const cat = (store.cats.find(c => c.id === t.cat) || {}).name || '';
-    rows.push([t.title, t.kind, t.date, t.time || 'All day', t.repeat ? label.repeat(t.repeat) : '', ['Low', 'Normal', 'High'][t.prio] || 'Normal', cat,
-      t.repeat ? Object.keys(t.doneOn || {}).length + ' times' : (t.done ? 'Yes' : 'No'), t.notes || '']);
+    rows.push([t.title, t.kind, t.date, t.time || (t.date ? 'All day' : ''), t.repeat ? label.repeat(t.repeat) : '', ['Low', 'Normal', 'High'][t.prio] || 'Normal', cat,
+      t.repeat ? Object.keys(t.doneOn || {}).length + ' times' : (t.done ? 'Yes' : 'No'), t.notes || '', t.star ? 'Yes' : '', t.est || '']);
   }
   return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n');
 }
@@ -672,6 +796,7 @@ function csv(store, label) {
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
-  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs };
+  completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
+  FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
