@@ -137,6 +137,18 @@ const D = {
   cPhoneAI: ['AI on this phone', 'AI នៅលើទូរស័ព្ទនេះ'], cPC: ['AI on your PC', 'AI នៅលើកុំព្យូទ័រ'],
   cMove: ['Export and import', 'នាំចេញ និងនាំចូល'], nInTrash: ['{n} in the trash, kept for 30 days', '{n} នៅក្នុងធុងសំរាម រក្សាទុក ៣០ ថ្ងៃ'],
   cUpd: ['Updates', 'ការធ្វើបច្ចុប្បន្នភាព'],
+  widgetT: ['Home screen widget', 'វិជិតលើអេក្រង់ដើម'], addWidget: ['Add the widget', 'បន្ថែមវិជិត'],
+  widgetNote: ['Shows your countdown and today\'s tasks. Tap a circle on it to finish a task without opening the app.', 'បង្ហាញការរាប់ថយក្រោយ និងការងារថ្ងៃនេះ។ ចុចរង្វង់ ដើម្បីបញ្ចប់ការងារដោយមិនបាច់បើកកម្មវិធី។'],
+  widgetNo: ['Hold an empty place on the home screen, then Widgets, then To-do Calendar.', 'ចុចឱ្យយូរលើកន្លែងទំនេរនៃអេក្រង់ដើម រួច Widgets រួច To-do Calendar។'],
+  planDay: ['Plan my day', 'រៀបចំថ្ងៃខ្ញុំ'], planFrom: ['Earliest', 'ចាប់ពីម៉ោង'], planTo: ['Latest', 'ដល់ម៉ោង'], estGuess: ['(guess)', '(ប៉ាន់ស្មាន)'],
+  planUse: ['Use this plan ({n})', 'ប្រើផែនការនេះ ({n})'], planDone: ['{n} tasks have a time now', 'ការងារ {n} មានម៉ោងហើយ'],
+  planNone: ['No open tasks without a time on this day.', 'គ្មានការងារដែលមិនមានម៉ោងនៅថ្ងៃនេះទេ។'], planNoRoom: ['No free time left for these tasks. Try tomorrow or a later end time.', 'គ្មានពេលទំនេរសម្រាប់ការងារទាំងនេះទេ។ សាកថ្ងៃស្អែក ឬម៉ោងបញ្ចប់យឺតជាងនេះ។'],
+  planLeft: ['No room for: {x}', 'គ្មានពេលសម្រាប់៖ {x}'],
+  planNote: ['The most important tasks come first. Tasks with no time needed get 30 minutes.', 'ការងារសំខាន់មកមុន។ ការងារគ្មានរយៈពេលកំណត់ បាន ៣០ នាទី។'],
+  planNoteW: ['Tasks in the Work list go into your work hours, the others outside them. Tasks with no time needed get 30 minutes.', 'ការងារក្នុងបញ្ជីការងារ ដាក់ក្នុងម៉ោងធ្វើការ ហើយផ្សេងទៀតនៅក្រៅម៉ោង។ ការងារគ្មានរយៈពេលកំណត់ បាន ៣០ នាទី។'],
+  tipPlan: ['{n} tasks today have no time yet.', 'ការងារ {n} ថ្ងៃនេះមិនទាន់មានម៉ោង។'], tlHint: ['Tap an empty place to add a task at that time.', 'ចុចកន្លែងទំនេរ ដើម្បីបន្ថែមការងារនៅម៉ោងនោះ។'],
+  fAfter: ['Count from the day I finish it', 'រាប់ពីថ្ងៃដែលខ្ញុំធ្វើរួច'], afterDone: ['after done', 'ក្រោយធ្វើរួច'], nextOn: ['Done. Next: {d}', 'រួចរាល់។ បន្ទាប់៖ {d}'],
+  change: ['Change', 'កែប្រែ'], unstar: ['Remove star', 'ដកផ្កាយ'], listChanged: ['List changed', 'បានប្តូរបញ្ជី'], noneChanged: ['Nothing to change', 'គ្មានអ្វីត្រូវកែ'],
   starW: ['Star', 'ដាក់ផ្កាយ'], starred: ['Starred', 'មានផ្កាយ'], allTasks: ['All tasks', 'ការងារទាំងអស់'], noDate: ['No date', 'គ្មានកាលបរិច្ឆេទ'],
   tomorrowW: ['Tomorrow', 'ថ្ងៃស្អែក'], nextMon: ['Next Monday', 'ថ្ងៃចន្ទក្រោយ'], gWeek: ['Next 7 days', '៧ ថ្ងៃខាងមុខ'], gLater: ['Later', 'ពេលក្រោយ'],
   sortMy: ['My order', 'លំដាប់ខ្ញុំ'], orderOn: ['Now sorted in your own order', 'ឥឡូវតម្រៀបតាមលំដាប់របស់អ្នក'], orderSaved: ['Order saved', 'បានរក្សាទុកលំដាប់'],
@@ -266,6 +278,7 @@ function remLabel(m) {
 }
 function repeatLabel(r) {
   if (!r) return t('rNone');
+  if (r.after) return repeatLabel({ f: r.f, n: r.n }) + ' · ' + t('afterDone');
   const n = r.n > 1 ? r.n : 0;
   if (r.f === 'wkd') return t('rWkd');
   if (n) return `${t('everyN')} ${num(n)} ${t('u' + r.f)}`;

@@ -7,6 +7,19 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Day planner (2.0.12)
+- **Plan my day:** gives today's (or tomorrow's) tasks a time in your free hours, most important first. Tasks in the
+  Work list go inside your work hours, all others outside them, around tasks that already have a time and your travel.
+  You see the plan first, untick what you do not want, and can undo it. Find it in the tips on Today, in *What now?* and in the Day view.
+- **Day view** in Calendar: a time line with work hours shaded, tasks as tall as the time they need, and a line for now.
+  Tap an empty place to add a task at that time.
+- **Tick tasks on the home-screen widget** without opening the app. *Settings > Appearance > Add the widget* places it.
+- **Repeat after done:** turn on *Count from the day I finish it* for things like watering plants or changing a filter.
+  The task stays (and becomes late) until you do it, then the next date is counted from that day. In quick add: `every 3 days after done`.
+- **Change many tasks at once:** Select > *Change* sets the date (or no date), list or star.
+- **Links, phone numbers and e-mail addresses** in the title or notes become buttons in the task.
+- **Quick Settings tile** (*New task*): edit the panel you pull down from the top of the screen and drag it in.
+
 ## Lists, stars and What now? (2.0.11)
 - **Lists:** the Tasks page has a tab for each list (these were the categories), a **★ Starred** tab and **+ New list**.
   The ⋮ menu renames, recolours, shares or deletes a list, and clears its completed tasks. Deleting a list keeps its tasks.

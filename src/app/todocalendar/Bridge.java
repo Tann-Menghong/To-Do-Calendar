@@ -141,8 +141,15 @@ final class Bridge {
     }
 
     @JavascriptInterface public void openUrl(String url) {
-        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("tel:") || url.startsWith("mailto:"))) return;
         a.runOnUiThread(() -> { try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { } });
+    }
+
+    /** Asks the home screen to add the widget (Android shows its own "add" dialog). False if it cannot. */
+    @JavascriptInterface public boolean pinWidget() {
+        android.appwidget.AppWidgetManager m = android.appwidget.AppWidgetManager.getInstance(ctx);
+        try { return m.isRequestPinAppWidgetSupported() && m.requestPinAppWidget(new android.content.ComponentName(ctx, WidgetProvider.class), null, null); }
+        catch (Exception e) { return false; }
     }
 
     @JavascriptInterface public void share(String text) {
