@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
         else super.onActivityResult(req, code, data);
     }
 
+    @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on && pageReady) js("window.onAppFocus&&onAppFocus()"); }
     @Override protected void onPause() { super.onPause(); if (pageReady) js("window.onAppPause&&onAppPause()"); }
     @Override protected void onResume() { super.onResume(); if (pageReady) js("window.onAppResume&&onAppResume()"); }
 
