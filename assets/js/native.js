@@ -26,7 +26,7 @@ const KEY = 'todo-cal-v2';
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.11'; },
+  version() { return safe('version') || '2.0.12'; },
 
   async load() {
     if (A) return safe('load') || '';
@@ -43,6 +43,7 @@ const N = {
 
   setReminders(list) { safe('setReminders', JSON.stringify(list)); },
   setCountdown(list) { safe('setCountdown', JSON.stringify(list)); },
+  pinWidget() { try { return !!(A && A.pinWidget()); } catch (e) { return false; } },
   setWidget(obj) { safe('setWidget', JSON.stringify(obj)); },
   setBadge(n, text) { safe('setBadge', n | 0, text || ''); },
   vibrate(ms) { if (A) safe('vibrate', ms | 0); else if (navigator.vibrate) navigator.vibrate(ms); },

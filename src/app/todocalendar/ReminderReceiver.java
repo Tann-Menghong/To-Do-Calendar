@@ -13,6 +13,7 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -59,7 +60,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         nm.createNotificationChannel(new NotificationChannel(CH_FOCUS, "Focus timer", NotificationManager.IMPORTANCE_HIGH));
     }
 
-    private static PendingIntent bcast(Context c, String action, String key, JSONObject extras, int code) {
+    static PendingIntent bcast(Context c, String action, String key, JSONObject extras, int code) {
         Intent i = new Intent(c, ReminderReceiver.class).setAction(action).setData(Uri.parse("todo://" + action.substring(action.lastIndexOf('.') + 1) + "/" + Uri.encode(key)));
         if (extras != null) i.putExtra("json", extras.toString());
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -177,6 +178,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         clear(c, key);
         inbox(c, "done", o.optString("id"), o.optString("occ"), System.currentTimeMillis());
         dropStored(c, o.optString("id"), o.optString("occ"));
+        WidgetProvider.drop(c, o.optString("id"), o.optString("occ"));
+        if (o.optBoolean("widget")) Toast.makeText(c, "\u2713 " + o.optString("title"), Toast.LENGTH_SHORT).show();
     }
     static void snooze(Context c, Intent i, int min) {
         JSONObject o = extras(i);

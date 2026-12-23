@@ -27,7 +27,7 @@ const DEFAULT_SETTINGS = {
   updateCheck: true, autoInstall: true, lastUpdateCheck: 0,
   tips: true, tipsOff: '', smartGuess: true,
   work: false, workSched: DEF_SCHED(), workAhead: 10, workRemind: true, workLog: {}, workHol: true, workOff: [], workOn: [], workWidget: true,
-  workTravel: 0, evening: '', tpl: [],
+  workTravel: 0, evening: '', tpl: [], planFrom: '07:00', planTo: '21:30',
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
@@ -76,10 +76,22 @@ function migrate(raw) {
 }
 
 /* ---------- repeats ---------- */
+/* "Repeat after done": the task has one date at a time. Finishing it sets the next date, counted from the day it
+   was finished, and doneOn keeps the finishing days. So it can be late, like a task that does not repeat. */
+const single = t => !t.repeat || (!!t.repeat.after && t.kind !== 'event');
+function nextAfter(r, from) {
+  const n = Math.max(1, (r.n | 0) || 1), d = pk(from);
+  if (r.f === 'week') return addDays(from, 7 * n);
+  if (r.f === 'month' || r.f === 'year') {
+    const m = d.getMonth() + (r.f === 'year' ? 12 * n : n), y = d.getFullYear() + Math.floor(m / 12), mm = m % 12;
+    return key(new Date(y, mm, Math.min(d.getDate(), dim(y, mm))));
+  }
+  return addDays(from, n);
+}
 function occursOn(t, k) {
   if (!t.date || k < t.date) return false;
   const r = t.repeat;
-  if (!r) return k === t.date;
+  if (single(t)) return k === t.date;
   if (r.until && k > r.until) return false;
   const n = Math.max(1, (r.n | 0) || 1), d = pk(k), s = pk(t.date);
   switch (r.f) {
@@ -105,6 +117,7 @@ function occursOn(t, k) {
 }
 function occurrences(t, from, to) {
   if (!t.repeat) return t.date >= from && t.date <= to ? [t.date] : [];
+  if (single(t)) return [...new Set([...Object.keys(t.doneOn || {}), t.date])].filter(k => k >= from && k <= to).sort();
   const out = [];
   let k = t.date > from ? t.date : from;
   const end = t.repeat.until && t.repeat.until < to ? t.repeat.until : to;
@@ -112,7 +125,7 @@ function occurrences(t, from, to) {
   return out;
 }
 function nextOcc(t, from, limit = 800) {
-  if (!t.repeat) return t.date >= from ? t.date : null;
+  if (single(t)) return t.date >= from ? t.date : null;
   let k = t.date > from ? t.date : from;
   for (let i = 0; i < limit; i++, k = addDays(k, 1)) {
     if (t.repeat.until && k > t.repeat.until) return null;
@@ -132,14 +145,14 @@ function instances(tasks, from, to) {
   return out;
 }
 function isLate(i, now) {
-  return !i.done && i.t.kind !== 'event' && i.due < now && (!i.t.repeat || i.k === todayKey(now));
+  return !i.done && i.t.kind !== 'event' && i.due < now && (single(i.t) || i.k === todayKey(now));
 }
 /* Upcoming open items: every one-off task in the future, the next few of each repeat. */
 function upcoming(tasks, now, perRepeat = 3) {
   const today = todayKey(now), out = [];
   for (const t of tasks) {
     if (t.deleted || !t.date) continue;
-    if (!t.repeat) { const i = inst(t, t.date); if (!i.done && i.due >= now) out.push(i); continue; }
+    if (single(t)) { const i = inst(t, t.date); if (!i.done && i.due >= now) out.push(i); continue; }
     let k = today;
     for (let n = 0; n < perRepeat; n++) {
       k = nextOcc(t, k); if (!k) break;
@@ -155,7 +168,7 @@ function lateList(tasks, now) {
   const today = todayKey(now), out = [];
   for (const t of tasks) {
     if (t.deleted || t.kind === 'event') continue;
-    if (!t.repeat) { const i = inst(t, t.date); if (isLate(i, now)) out.push(i); }
+    if (single(t)) { const i = inst(t, t.date); if (isLate(i, now)) out.push(i); }
     else if (occursOn(t, today)) { const i = inst(t, today); if (isLate(i, now)) out.push(i); }
   }
   return out.sort((a, b) => a.due - b.due);
@@ -284,7 +297,7 @@ function reminders(store, now, text, summary, workText) {
   const s = store.settings, out = [], today = todayKey(now), horizon = addDays(today, 21);
   for (const t of store.tasks) {
     if (t.deleted || !t.date) continue;
-    const ks = t.repeat ? occurrences(t, addDays(today, -1), horizon) : [t.date];
+    const ks = single(t) ? [t.date] : occurrences(t, addDays(today, -1), horizon);
     const rems = [...new Set((t.rems || []).map(Number))].filter(r => r >= 0).sort((a, b) => b - a);
     for (const k of ks) {
       if (isDone(t, k)) continue;
@@ -460,6 +473,7 @@ function parseQuick(input, now = Date.now(), cats = []) {
     if (dayDefault) r.time = dayDefault;
   }
 
+  if (r.repeat) take(/\bafter\s+(?:it'?s\s+|i'?m\s+)?(?:done|finish(?:ed|ing)?|complet(?:ed|ion))\b|ក្រោយធ្វើរួច/, () => { r.repeat = { f: r.repeat.f === 'wkd' ? 'day' : r.repeat.f, n: r.repeat.n || 1, after: true }; });
   // fill in the date where only a time or repeat was given
   if (!r.date && r.repeat) {
     const t = { date: today, repeat: r.repeat, time: r.time };
@@ -606,7 +620,7 @@ function clashes(tasks, t, k, win = 30) {
 /* How many times in a row a repeating task was done, counting back from today
    (today only counts once it is done, so the streak is not "lost" in the morning). */
 function habitStreak(t, today, max = 400) {
-  if (!t.repeat || t.kind === 'event') return 0;
+  if (single(t) || t.kind === 'event') return 0;
   const from = addDays(today, -max), ks = occurrences(t, from < t.date ? t.date : from, today);
   let n = 0;
   for (let i = ks.length - 1; i >= 0; i--) {
@@ -651,8 +665,10 @@ function bestHours(tasks, min = 15) {
 /* Tips for today's view. Each: { type, ... } — the page turns them into text and buttons. */
 function insights(store, now = Date.now(), busyMax = 5) {
   const tasks = store.tasks, today = todayKey(now), tm = addDays(today, 1), out = [];
-  const late = lateList(tasks, now).filter(i => !i.t.repeat && i.k < today);
+  const late = lateList(tasks, now).filter(i => single(i.t) && i.k < today);
   if (late.length) out.push({ type: 'late', n: late.length });
+  const loose = planTasks(tasks, today, now).length;
+  if (loose > 1) out.push({ type: 'plan', n: loose });
   const tmLoad = load(tasks, tm), spread = spreadDay(tasks, tm, busyMax);
   if (tmLoad > busyMax && spread.length) out.push({ type: 'busy', n: tmLoad, move: spread.length });
   let habit = null;
@@ -691,7 +707,7 @@ function groupOf(i, now = Date.now()) {
 }
 /* The occurrence to show for a task in a list: a repeating task moves on once today's is done. */
 function showOcc(t, now = Date.now()) {
-  if (!t.repeat) return t.date;
+  if (single(t)) return t.date;
   const today = todayKey(now), k = nextOcc(t, today);
   if (!k) return t.date;
   return isDone(t, k) ? nextOcc(t, addDays(k, 1)) || k : k;
@@ -719,12 +735,12 @@ function freeTime(store, now = Date.now()) {
   return Object.assign({ min: Math.floor((x.at - now) / 60000) }, x);
 }
 /* Open tasks worth doing right now, best first, each with the reasons for its place. */
-function whatNow(store, now = Date.now()) {
-  const today = todayKey(now), soon = addDays(today, 7), free = freeTime(store, now), out = [];
+function whatNow(store, now = Date.now(), wholeDay = false) {       // wholeDay: rank for a day plan, whatever fits right now
+  const today = todayKey(now), soon = addDays(today, 7), free = wholeDay ? null : freeTime(store, now), out = [];
   for (const t of store.tasks) {
     if (t.deleted || t.kind === 'event' || (!t.repeat && t.done)) continue;
     let k = t.date;
-    if (t.repeat) { if (!occursOn(t, today) || isDone(t, today)) continue; k = today; }
+    if (!single(t)) { if (!occursOn(t, today) || isDone(t, today)) continue; k = today; }
     if (k > soon) continue;
     const i = inst(t, k), why = [];
     let s = 0;
@@ -745,6 +761,66 @@ function whatNow(store, now = Date.now()) {
   }
   out.sort((a, b) => b.s - a.s || a.i.due - b.i.due || byOrder(a.i.t, b.i.t));
   return { free, list: out };
+}
+
+/* ---------- plan my day ---------- */
+const PLAN_MIN = 30, PLAN_GAP = 5;             // minutes for a task with no "time needed", and between two tasks
+/* Tasks that can be given a time on day k: its open tasks with no time and, for today, overdue ones. */
+function planTasks(tasks, k, now = Date.now()) {
+  const today = todayKey(now);
+  return tasks.filter(t => !t.deleted && t.kind !== 'event' && single(t) && t.date && !isDone(t, t.date) &&
+    (t.date === k ? !t.time : k === today && t.date < today));
+}
+const isWorkList = (cats, id) => id === 'work' || /^(work|job|office|ការងារ)$/i.test(((cats || []).find(c => c.id === id) || {}).name || '');
+/* Fits those tasks into the free time of day k, most important first, each at the earliest place it fits.
+   Tasks of the Work list go inside work hours and all others outside them, on days with work hours left.
+   Returns { items: [{ t, at, time, min }], left: [tasks that did not fit] }. Nothing is changed. */
+function planDay(store, k, now = Date.now()) {
+  const s = store.settings, M = 60000, today = todayKey(now);
+  let from = hm(pk(k), validTime(s.planFrom) && s.planFrom || '07:00').getTime(), to = hm(pk(k), validTime(s.planTo) && s.planTo || '21:30').getTime();
+  if (k === today) from = Math.max(from, now);
+  from = Math.ceil(from / (5 * M)) * 5 * M;
+  const rank = new Map(whatNow(store, now, true).list.map((x, i) => [x.i.t.id, i]));
+  const todo = planTasks(store.tasks, k, now).sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6) || b.prio - a.prio || byOrder(a, b));
+  const work = s.work ? workPeriods(s, k).map(p => [p.rs, p.re]).filter(p => p[1] > from) : [];
+  const busy = instances(store.tasks, k, k).filter(i => i.t.time && !i.done && i.t.kind !== 'event').map(i => [i.due, i.due + (i.t.est || PLAN_MIN) * M]);
+  if (work.length && travelMs(s)) busy.push([work[0][0] - travelMs(s), work[0][0]]);
+  const items = [], left = [];
+  for (const t of todo) {
+    const len = (t.est || PLAN_MIN) * M, inWork = work.length && isWorkList(store.cats, t.cat);
+    const taken = busy.concat(items.map(x => [x.at, x.at + x.min * M]), inWork ? [] : work).sort((a, b) => a[0] - b[0]);
+    let got = 0;
+    for (const [a, b] of inWork ? work : [[from, to]]) {
+      let at = Math.max(a, from);
+      for (const [x, y] of taken) if (x < at + len + PLAN_GAP * M && y + PLAN_GAP * M > at) at = Math.max(at, y + (y === a ? 0 : PLAN_GAP * M));
+      if (at + len <= b) { got = at; break; }
+    }
+    if (!got) { left.push(t); continue; }
+    const d = new Date(got); items.push({ t, at: got, time: pad(d.getHours()) + ':' + pad(d.getMinutes()), min: len / M });
+  }
+  return { items: items.sort((a, b) => a.at - b.at), left };
+}
+/* Side-by-side places for blocks that overlap. blocks: [{ s, e }] sorted by s; adds lane and of (lanes in its group). */
+function lanes(blocks) {
+  let group = [], end = -Infinity, ends = [];
+  const close = () => { for (const b of group) b.of = ends.length; group = []; ends = []; };
+  for (const b of blocks) {
+    if (b.s >= end) close();
+    let l = ends.findIndex(e => e <= b.s); if (l < 0) l = ends.length;
+    ends[l] = b.e; b.lane = l; group.push(b); end = Math.max(end, b.e);
+    if (group.length === 1) end = b.e;
+  }
+  close();
+  return blocks;
+}
+/* Web links, e-mail addresses and phone numbers in a text, to open with one tap. */
+function links(text) {
+  const out = [], seen = new Set(); let s = String(text || '');
+  const add = (type, show, url) => { if (!seen.has(url)) { seen.add(url); out.push({ type, show, url }); } };
+  s = s.replace(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi, m => { const u = m.replace(/[.,;:!?)\]]+$/, ''); add('web', u.replace(/^https?:\/\/(www\.)?|^www\./i, '').replace(/\/$/, ''), /^www/i.test(u) ? 'https://' + u : u); return ' '; });
+  s = s.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, m => { add('mail', m, 'mailto:' + m); return ' '; });
+  s.replace(/(^|[^\d+])((?:\+\d|0)[\d \-]{7,15}\d)(?!\d)/g, (m, a, n) => { const d = n.replace(/[^\d+]/g, ''); if (d.length >= 9 && d.length <= 14) add('tel', n.trim(), 'tel:' + d); return m; });
+  return out.slice(0, 6);
 }
 
 /* ---------- import: Tasks.json from a Google Takeout export ---------- */
@@ -797,6 +873,7 @@ const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, 
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
   completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
-  FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks };
+  FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks,
+  single, nextAfter, planTasks, planDay, PLAN_MIN, lanes, links };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

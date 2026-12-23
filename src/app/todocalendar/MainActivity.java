@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private boolean pageReady = false;
+    private String waiting;          // a request (new task, share...) that came before the page had loaded
     private final SparseArray<Result> results = new SparseArray<>();
     private int nextReq = 100;
 
@@ -49,7 +50,10 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
             }
-            @Override public void onPageFinished(WebView v, String url) { pageReady = true; }
+            @Override public void onPageFinished(WebView v, String url) {
+                pageReady = true;
+                if (waiting != null) { String w = waiting; waiting = null; send(w); }
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
@@ -65,7 +69,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        String open = intentAction(getIntent());
+        String open = saved == null ? intentAction(getIntent()) : null;       // brought back by Android: the old request was already handled
         web.loadUrl("file:///android_asset/index.html" + (open != null ? "?open=" + open : ""));
 
         if (Build.VERSION.SDK_INT >= 33
@@ -95,8 +99,10 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         String open = intentAction(i);
-        if (open != null) js("window.onIntent&&onIntent('" + open + "')");
+        if (open == null) return;
+        if (pageReady) send(open); else waiting = open;
     }
+    private void send(String open) { js("window.onIntent&&onIntent('" + open + "')"); }
 
     void js(String code) {
         runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
