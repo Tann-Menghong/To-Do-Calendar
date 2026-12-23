@@ -84,16 +84,34 @@ public class AlarmActivity extends Activity {
 
     private int dp(int v) { return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics())); }
 
+    /** Khmer text and numbers in Kantumruy Pro, like in the app; other letters stay in the phone's font. */
+    private CharSequence khmer(String s, boolean bold) {
+        try {
+            Typeface f = new Typeface.Builder(getAssets(), "fonts/KantumruyPro.ttf").setFontVariationSettings(bold ? "'wght' 700" : "'wght' 400").build();
+            if (f == null || s == null) return s;
+            android.text.SpannableString t = new android.text.SpannableString(s);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("[0-9\\u1780-\\u17FF\\u200B-\\u200D]+").matcher(s);
+            while (m.find()) t.setSpan(new Face(f), m.start(), m.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return t;
+        } catch (Exception e) { return s; }
+    }
+    private static final class Face extends android.text.style.MetricAffectingSpan {
+        private final Typeface f;
+        Face(Typeface f) { this.f = f; }
+        @Override public void updateDrawState(android.text.TextPaint p) { p.setTypeface(f); }
+        @Override public void updateMeasureState(android.text.TextPaint p) { p.setTypeface(f); }
+    }
+
     private TextView text(String s, int sp, boolean bold) {
         TextView t = new TextView(this);
-        t.setText(s); t.setTextColor(Color.WHITE); t.setTextSize(sp); t.setGravity(Gravity.CENTER);
+        t.setText(khmer(s, bold)); t.setTextColor(Color.WHITE); t.setTextSize(sp); t.setGravity(Gravity.CENTER);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
     private Button button(String s, boolean primary, Runnable r) {
         Button b = new Button(this);
-        b.setText(s); b.setAllCaps(false); b.setTextSize(18);
+        b.setText(khmer(s, true)); b.setAllCaps(false); b.setTextSize(18);
         b.setTextColor(primary ? 0xFFD63A22 : Color.WHITE);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(16));

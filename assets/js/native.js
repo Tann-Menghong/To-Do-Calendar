@@ -28,7 +28,7 @@ const bk = () => { try { return JSON.parse(localStorage.getItem(KEY + '-bk')) ||
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.13'; },
+  version() { return safe('version') || '2.0.14'; },
 
   async load() {
     if (A) return safe('load') || '';

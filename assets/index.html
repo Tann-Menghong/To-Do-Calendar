@@ -39,12 +39,23 @@
 :root[data-theme=dark]{--bg:#131011;--ink:#f6eee9;--mute:#b5a69c;--line:#2f2724;--soft:#29221f;--card:#1d1816;--late:#ff7a66;--ok:#5ed38f;--p0:#9aa0aa;--p1:#f0b13a;--p2:#ff7a66;color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html{font-size:calc(16px * var(--fs))}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 Roboto,"Noto Sans Khmer","Khmer OS Siemreap",system-ui,sans-serif;overflow-x:clip}
+/* Kantumruy Pro (SIL OFL 1.1, assets/fonts) draws Khmer text and every number; other letters stay in Roboto. The font has no
+   fixed-width digits, so .num uses "KP Tab" (tools/make-tab-font.py): same shapes, even widths, so a countdown does not shake. */
+@font-face{font-family:"KP";src:url(fonts/KantumruyPro.ttf);font-weight:100 700;font-display:block;unicode-range:U+30-39,U+1780-17FF,U+200B-200D,U+25CC}
+@font-face{font-family:"KP Mark";src:url(fonts/KantumruyPro.ttf);font-weight:100 700;font-display:block;unicode-range:U+24,U+25,U+2B-2E,U+3A,U+2212}
+@font-face{font-family:"KP Tab";src:url(fonts/KantumruyPro-Tab-400.ttf);font-weight:400;font-display:block;unicode-range:U+30-39}
+@font-face{font-family:"KP Tab";src:url(fonts/KantumruyPro-Tab-600.ttf);font-weight:600;font-display:block;unicode-range:U+30-39}
+@font-face{font-family:"KP Tab";src:url(fonts/KantumruyPro-Tab-700.ttf);font-weight:700;font-display:block;unicode-range:U+30-39}
+@font-face{font-family:"KP Tick";src:url(fonts/KantumruyPro-Tab-400.ttf);font-weight:400;font-display:block;unicode-range:U+17E0-17E9}
+@font-face{font-family:"KP Tick";src:url(fonts/KantumruyPro-Tab-600.ttf);font-weight:600;font-display:block;unicode-range:U+17E0-17E9}
+@font-face{font-family:"KP Tick";src:url(fonts/KantumruyPro-Tab-700.ttf);font-weight:700;font-display:block;unicode-range:U+17E0-17E9}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 "KP",Roboto,"Noto Sans Khmer","Khmer OS Siemreap",system-ui,sans-serif;overflow-x:clip}
 :lang(km) body{line-height:1.7}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
 :focus-visible{outline:3px solid #ffb703;outline-offset:2px}
-.num{font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums;font-family:"KP Tab","KP Mark","KP",Roboto,"Noto Sans Khmer","Khmer OS Siemreap",system-ui,sans-serif}
+#w-time,#w-sub,.cd b,#f-time{font-family:"KP Tab","KP Tick","KP Mark","KP",Roboto,"Noto Sans Khmer","Khmer OS Siemreap",system-ui,sans-serif}
 [hidden]{display:none!important}
 svg{display:block}
 .ic{width:1.5rem;height:1.5rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

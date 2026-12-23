@@ -7,6 +7,12 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Khmer font (2.0.14)
+Khmer text and all numbers are drawn in **Kantumruy Pro**, which is inside the app, so it looks the same on every phone and works
+offline. Other letters stay in Roboto. The font is by The Kantumruy Pro Project Authors, under the SIL Open Font License 1.1
+(`assets/fonts/OFL.txt`). `tools/make-tab-font.py` makes the even-width digits for the countdowns. Notifications, the
+home-screen widget and Android's own date and time pickers use the phone's font: Android does not let an app change it there.
+
 ## Pay, habits, lists and daily backups (2.0.13)
 - **Pay:** *Settings > Work hours > Pay*. Set an hourly, daily or monthly amount ($ or ៛) and the payday. The work card then counts
   what you earned today and this month while you work, and the days to payday. Tap the amount to hide it. It is an estimate from the
