@@ -1,4 +1,4 @@
-// Days off for the work countdown: public holidays, days marked off, days worked anyway. Run: node --test tests/
+// Days off for the work countdown: public holidays, days marked off, days worked anyway. Run: node --test
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../assets/js/logic.js');

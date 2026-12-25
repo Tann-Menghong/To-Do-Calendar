@@ -1,4 +1,4 @@
-// 2.0.9: travel time to work, the evening preview of tomorrow, and the work hours report. Run: node --test tests/
+// 2.0.9: travel time to work, the evening preview of tomorrow, and the work hours report. Run: node --test
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../assets/js/logic.js');

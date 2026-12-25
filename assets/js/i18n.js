@@ -19,7 +19,7 @@ const D = {
   eDone: ['Finished tasks will show up here.', 'ការងារដែលបានធ្វើរួចនឹងបង្ហាញនៅទីនេះ។'],
   eEvents: ['Add a countdown for an exam, a trip or a big day.', 'បន្ថែមការរាប់ថយក្រោយសម្រាប់ការប្រឡង ដំណើរកម្សាន្ត ឬថ្ងៃសំខាន់។'],
   noMatch: ['No tasks match your search.', 'រកមិនឃើញការងារទេ។'],
-  allDay: ['All day', 'ពេញមួយថ្ងៃ'], late: ['late', 'យឺត'], doneW: ['Done', 'រួច'], missed: ['Missed', 'ខកខាន'], nowW: ['now', 'ឥឡូវ'],
+  allDay: ['All day', 'ពេញមួយថ្ងៃ'], late: ['late', 'យឺត'], doneW: ['Done', 'រួច'], missed: ['Missed', 'ខកខាន'], ago: ['{t} ago', '{t} មុន'], daysAgo: ['{n} days ago', '{n} ថ្ងៃមុន'], yesterdayW: ['Yesterday', 'ម្សិលមិញ'], pastW: ['Past', 'កន្លងផុត'], moreN: ['{n} more', '{n} ទៀត'], nowW: ['now', 'ឥឡូវ'],
   holiday: ['Holiday', 'ថ្ងៃឈប់សម្រាក'], repeats: ['Repeats', 'ធ្វើម្តងទៀត'],
   newTask: ['New task', 'ការងារថ្មី'], editTask: ['Edit task', 'កែការងារ'], newEvent: ['New countdown', 'ការរាប់ថយក្រោយថ្មី'], editEvent: ['Edit countdown', 'កែការរាប់ថយក្រោយ'],
   kindTask: ['To-do', 'ការងារ'], kindEvent: ['Countdown', 'រាប់ថយក្រោយ'],
@@ -29,7 +29,7 @@ const D = {
   rWeek: ['Every week', 'រាល់សប្តាហ៍'], rMonth: ['Every month', 'រាល់ខែ'], rYear: ['Every year', 'រាល់ឆ្នាំ'],
   everyN: ['Every', 'រៀងរាល់'], uday: ['days', 'ថ្ងៃ'], uweek: ['weeks', 'សប្តាហ៍'], umonth: ['months', 'ខែ'], uyear: ['years', 'ឆ្នាំ'],
   until: ['Until (optional)', 'រហូតដល់ (ស្រេចចិត្ត)'], onDays: ['On', 'នៅថ្ងៃ'],
-  fRems: ['Reminders', 'ការរំលឹក'], remAt: ['At time', 'ទាន់ពេល'], uMin: ['{n} min', '{n} នាទី'], uHr: ['{n} h', '{n} ម៉ោង'], uDays: ['{n} day', '{n} ថ្ងៃ'],
+  fRems: ['Reminders', 'ការរំលឹក'], remAt: ['At time', 'ទាន់ពេល'], uMin: ['{n} min', '{n} នាទី'], uHr: ['{n} h', '{n} ម៉ោង'], uDays: ['{n} days', '{n} ថ្ងៃ'], uDay1: ['{n} day', '{n} ថ្ងៃ'], uWk1: ['{n} week', '{n} សប្តាហ៍'], uWks: ['{n} weeks', '{n} សប្តាហ៍'], remOther: ['Other time', 'ពេលផ្សេង'],
   before: ['before', 'មុន'], fNag: ['Keep reminding until done', 'រំលឹករហូតដល់ធ្វើរួច'], off: ['Off', 'បិទ'], nagEvery: ['Every {n} min', 'រៀងរាល់ {n} នាទី'],
   fAlarm: ['Alarm style: full screen and loud', 'ជាសំឡេងរោទិ៍៖ ពេញអេក្រង់ និងឮខ្លាំង'],
   fPrio: ['Priority', 'អាទិភាព'], pLow: ['Low', 'ទាប'], pNormal: ['Normal', 'ធម្មតា'], pHigh: ['High', 'ខ្ពស់'],
@@ -45,6 +45,10 @@ const D = {
   settings: ['Settings', 'ការកំណត់'], sGeneral: ['General', 'ទូទៅ'], language: ['Language', 'ភាសា'], khNum: ['Khmer numerals', 'លេខខ្មែរ'],
   weekStart: ['Week starts on', 'សប្តាហ៍ចាប់ផ្តើមថ្ងៃ'], sunday: ['Sunday', 'អាទិត្យ'], monday: ['Monday', 'ច័ន្ទ'],
   holidays: ['Show Cambodian public holidays', 'បង្ហាញថ្ងៃឈប់សម្រាកសាធារណៈ'],
+  h24: ['24-hour clock (18:30)', 'នាឡិកា ២៤ ម៉ោង (18:30)'],
+  lunar: ['Show the Khmer lunar calendar and holy days', 'បង្ហាញប្រតិទិនចន្ទគតិ និងថ្ងៃសីល'],
+  lunarNote: ['The small moons on the calendar are holy days: 8 waxing, 15 waxing, 8 waning and the last day of the moon month.', 'រូបព្រះចន្ទតូចៗលើប្រតិទិនជាថ្ងៃសីល៖ ៨កើត ១៥កើត ៨រោច និង ១៥រោច (ឬ ១៤រោច ក្នុងខែដាច់)។'],
+  moonUp: ['{d} waxing, {m}', '{d}កើត ខែ{m}'], moonDown: ['{d} waning, {m}', '{d}រោច ខែ{m}'], holyDay: ['Holy day', 'ថ្ងៃសីល'], beY: ['BE {y}', 'ព.ស. {y}'],
   holNote: ['Holidays for 2026 and 2027 from the published schedule. Lunar dates can change.', 'ថ្ងៃឈប់សម្រាកឆ្នាំ ២០២៦ និង ២០២៧ តាមអនុក្រឹត្យ។ ថ្ងៃតាមចន្ទគតិអាចផ្លាស់ប្តូរ។'],
   theme: ['Theme', 'រចនាប័ទ្ម'], tSystem: ['Phone setting', 'តាមទូរស័ព្ទ'], tLight: ['Light', 'ភ្លឺ'], tDark: ['Dark', 'ងងឹត'],
   accent: ['Colour', 'ពណ៌'], textSize: ['Text size', 'ទំហំអក្សរ'],
@@ -75,8 +79,15 @@ const D = {
   sSync: ['Sync with PC', 'ធ្វើសមកាលកម្មជាមួយកុំព្យូទ័រ'], syncNow: ['Sync now', 'ធ្វើសមកាលកម្មឥឡូវ'], autoSync: ['Sync when the app opens', 'ធ្វើសមកាលកម្មពេលបើកកម្មវិធី'],
   lastSync: ['Last sync: {t}', 'សមកាលកម្មចុងក្រោយ៖ {t}'], never: ['never', 'មិនទាន់'], synced: ['Synced with PC', 'បានធ្វើសមកាលកម្ម'], syncFail: ["Sync failed: {e}", 'សមកាលកម្មបរាជ័យ៖ {e}'],
   sData: ['Your data', 'ទិន្នន័យរបស់អ្នក'], backup: ['Back up to a file', 'បម្រុងទុកជាឯកសារ'], restore: ['Restore from a backup', 'ស្តារពីឯកសារបម្រុង'],
-  exportCsv: ['Export as a spreadsheet (CSV)', 'នាំចេញជាតារាង (CSV)'], importIcs: ['Import a calendar (.ics)', 'នាំចូលប្រតិទិន (.ics)'],
-  backupNote: ['Pick Google Drive in the file picker to keep the backup online.', 'ជ្រើស Google Drive ក្នុងផ្ទាំងជ្រើសឯកសារ ដើម្បីរក្សាទុកលើអ៊ីនធឺណិត។'],
+  taskGone: ['That task is no longer here', 'ការងារនោះលែងមានទៀតហើយ'], saveFirst: ['Save or cancel this one first', 'សូមរក្សាទុក ឬបោះបង់ការងារនេះសិន'],
+  exportCsv: ['Export as a spreadsheet (CSV)', 'នាំចេញជាតារាង (CSV)'], exportIcs: ['Export as a calendar (.ics)', 'នាំចេញជាប្រតិទិន (.ics)'],
+  icsNote: ['The calendar file has your open tasks and countdowns, with repeats and reminders. To put it into Google Calendar, use a computer: Settings → Import & export.', 'ឯកសារប្រតិទិនមានការងារដែលនៅសល់ និងការរាប់ថយក្រោយ ព្រមទាំងការធ្វើម្តងទៀត និងការរំលឹក។ ដើម្បីដាក់ចូល Google Calendar សូមប្រើកុំព្យូទ័រ៖ Settings → Import & export។'],
+  icsSaved: ['Saved {n} tasks and countdowns', 'បានរក្សាទុកការងារ និងការរាប់ថយក្រោយ {n}'],
+  setT: ['Settings in this backup', 'ការកំណត់ក្នុងឯកសារបម្រុងនេះ'],
+  setQ: ['Your tasks are back. The file also has settings: language, look, reminders, work hours and templates. Use them on this phone?', 'ការងាររបស់អ្នកបានត្រឡប់មកវិញហើយ។ ឯកសារនេះក៏មានការកំណត់ដែរ៖ ភាសា រូបរាង ការរំលឹក ម៉ោងធ្វើការ និងគំរូ។ ប្រើវានៅលើទូរស័ព្ទនេះឬទេ?'],
+  setYes: ['Use them', 'ប្រើ'], setNo: ['Keep mine', 'ទុករបស់ខ្ញុំ'], setDone: ['Settings restored', 'បានស្តារការកំណត់'],
+  importIcs: ['Import a calendar (.ics)', 'នាំចូលប្រតិទិន (.ics)'],
+  backupNote: ['Has your tasks, lists and settings, but not your PIN or pay. Pick Google Drive in the file picker to keep it online.', 'មានការងារ បញ្ជី និងការកំណត់របស់អ្នក ប៉ុន្តែគ្មាន PIN ឬប្រាក់ឈ្នួលទេ។ ជ្រើស Google Drive ក្នុងផ្ទាំងជ្រើសឯកសារ ដើម្បីរក្សាទុកលើអ៊ីនធឺណិត។'],
   backedUp: ['Backup saved', 'បានរក្សាទុកការបម្រុង'], restored: ['Merged {n} tasks from the backup', 'បានបញ្ចូល {n} ការងារពីការបម្រុង'],
   imported: ['Imported {n} events', 'បាននាំចូល {n} ព្រឹត្តិការណ៍'], badFile: ["That file couldn't be read", 'មិនអាចអានឯកសារនេះបានទេ'],
   trash: ['Trash', 'ធុងសំរាម'], trashEmpty: ['Trash is empty.', 'ធុងសំរាមទទេ។'], restoreW: ['Restore', 'ស្តារ'], delForever: ['Delete forever', 'លុបជារៀងរហូត'],
@@ -161,7 +172,7 @@ const D = {
   planLeft: ['No room for: {x}', 'គ្មានពេលសម្រាប់៖ {x}'],
   planNote: ['The most important tasks come first. Tasks with no time needed get 30 minutes.', 'ការងារសំខាន់មកមុន។ ការងារគ្មានរយៈពេលកំណត់ បាន ៣០ នាទី។'],
   planNoteW: ['Tasks in the Work list go into your work hours, the others outside them. Tasks with no time needed get 30 minutes.', 'ការងារក្នុងបញ្ជីការងារ ដាក់ក្នុងម៉ោងធ្វើការ ហើយផ្សេងទៀតនៅក្រៅម៉ោង។ ការងារគ្មានរយៈពេលកំណត់ បាន ៣០ នាទី។'],
-  tipPlan: ['{n} tasks today have no time yet.', 'ការងារ {n} ថ្ងៃនេះមិនទាន់មានម៉ោង។'], tlHint: ['Tap an empty place to add a task at that time. Hold a task and slide it to change its time.', 'ចុចកន្លែងទំនេរ ដើម្បីបន្ថែមការងារនៅម៉ោងនោះ។'],
+  tipPlan: ['{n} tasks today have no time yet.', 'ការងារ {n} ថ្ងៃនេះមិនទាន់មានម៉ោង។'], tlHint: ['Tap an empty place to add a task at that time. Hold a task and slide it to change its time.', 'ចុចកន្លែងទំនេរ ដើម្បីបន្ថែមការងារនៅម៉ោងនោះ។ ចុចលើការងារឱ្យយូរ រួចអូស ដើម្បីប្តូរម៉ោងរបស់វា។'],
   fAfter: ['Count from the day I finish it', 'រាប់ពីថ្ងៃដែលខ្ញុំធ្វើរួច'], afterDone: ['after done', 'ក្រោយធ្វើរួច'], nextOn: ['Done. Next: {d}', 'រួចរាល់។ បន្ទាប់៖ {d}'],
   change: ['Change', 'កែប្រែ'], unstar: ['Remove star', 'ដកផ្កាយ'], listChanged: ['List changed', 'បានប្តូរបញ្ជី'], noneChanged: ['Nothing to change', 'គ្មានអ្វីត្រូវកែ'],
   starW: ['Star', 'ដាក់ផ្កាយ'], starred: ['Starred', 'មានផ្កាយ'], allTasks: ['All tasks', 'ការងារទាំងអស់'], noDate: ['No date', 'គ្មានកាលបរិច្ឆេទ'],
@@ -206,7 +217,7 @@ const D = {
   wRemOut: ['Time to leave work 🎉', 'ដល់ម៉ោងចេញពីការងារ 🎉'], wRemOutT: ['Your work day is done.', 'ថ្ងៃធ្វើការរបស់អ្នកបានបញ្ចប់ហើយ។'],
   workWeek: ['Work this week: {d}', 'ធ្វើការសប្តាហ៍នេះ៖ {d}'],
   tipsTitle: ['Smart tips', 'គន្លឹះឆ្លាតវៃ'], hideToday: ['Hide for today', 'លាក់សម្រាប់ថ្ងៃនេះ'],
-  tipLate: ['{n} overdue task(s) from earlier days', 'មានការងារហួសកំណត់ {n} ពីថ្ងៃមុនៗ'], toToday: ['Move to today', 'ផ្លាស់ទៅថ្ងៃនេះ'],
+  toToday: ['Move to today', 'ផ្លាស់ទៅថ្ងៃនេះ'],
   tipBusy: ['Tomorrow is busy ({n} tasks). Move {m} less important one(s) to lighter days?', 'ថ្ងៃស្អែករវល់ ({n} ការងារ)។ ផ្លាស់ការងារមិនសូវសំខាន់ {m} ទៅថ្ងៃដែលទំនេរជាង?'],
   spreadOut: ['Spread out', 'បែងចែក'], spreadDone: ['Moved {n} task(s) to lighter days', 'បានផ្លាស់ការងារ {n} ទៅថ្ងៃដែលទំនេរជាង'],
   movedN: ['Moved {n} task(s) to today', 'បានផ្លាស់ការងារ {n} មកថ្ងៃនេះ'],
@@ -233,13 +244,13 @@ const D = {
   ob3t: ['Let AI help', 'ឱ្យ AI ជួយ'], ob3b: ['Type or say a plan and the assistant turns it into tasks. It runs on your phone or on your PC.', 'វាយ ឬនិយាយផែនការ ហើយជំនួយការនឹងបង្កើតជាការងារ។ វាដំណើរការលើទូរស័ព្ទ ឬកុំព្យូទ័រ។'],
   begin: ['Get started', 'ចាប់ផ្តើម'], allowBg: ['Allow background reminders', 'អនុញ្ញាតការរំលឹកនៅផ្ទៃខាងក្រោយ'], skip: ['Skip', 'រំលង'],
   voiceFail: ["Voice input isn't available on this phone.", 'ទូរស័ព្ទនេះមិនមានការបញ្ចូលសំឡេងទេ។'], speak: ['Speak', 'និយាយ'],
-  remDue: ['Due {t}', 'ដល់កំណត់ {t}'], sumTitle: ['Today: {n} tasks', 'ថ្ងៃនេះ៖ {n} ការងារ'], sumTitle1: ['Today: 1 task', 'ថ្ងៃនេះ៖ ១ ការងារ'],
+  remDue: ['Due {t}', 'ដល់កំណត់ {t}'], sumTitle: ['Today: {n} tasks', 'ថ្ងៃនេះ៖ {n} ការងារ'], sumTitle1: ['Today: {n} task', 'ថ្ងៃនេះ៖ {n} ការងារ'],
   late1: ['overdue', 'ហួសកំណត់'], focusOn: ['Focusing on {t}', 'កំពុងផ្តោតលើ {t}'], focusFree: ['Focus session', 'ពេលផ្តោតអារម្មណ៍'],
   minutesW: ['minutes', 'នាទី'], doneOf: ['{a}/{b}', '{a}/{b}'], noTitle: ['Add a title first', 'សូមបញ្ចូលចំណងជើងសិន'],
   dragHint: ['Drop on a day to move', 'ទម្លាក់លើថ្ងៃដើម្បីផ្លាស់'], loadFail: ['Loading took too long', 'ផ្ទុកយូរពេក']
 };
 
-const S = { lang: 'en', khNum: false };
+const S = { lang: 'en', khNum: false, h24: false };
 function t(k, v) {
   const e = D[k]; let s = e ? (S.lang === 'km' ? e[1] : e[0]) : k;
   if (v) s = s.replace(/\{(\w+)\}/g, (_, n) => v[n] != null ? num(v[n]) : '');
@@ -274,11 +285,8 @@ function fDate(k, o = { weekday: 'short', month: 'short', day: 'numeric' }) {
   if (!k) return t('noDate');
   try { return fmt(TL.pk(k), o); } catch (e) { return k; }
 }
-function fTime(s) {
-  if (!s) return t('allDay');
-  return fmt(TL.hm(new Date(2000, 0, 1), s), { hour: 'numeric', minute: '2-digit' }) || s;
-}
-function fClock(d) { return fmt(d, { hour: 'numeric', minute: '2-digit' }); }
+function fTime(s) { return s ? fClock(TL.hm(new Date(2000, 0, 1), s)) || s : t('allDay'); }
+function fClock(d) { return S.h24 && !isNaN(d) ? num(TL.pad(d.getHours()) + ':' + TL.pad(d.getMinutes())) : fmt(d, { hour: 'numeric', minute: '2-digit' }); }
 function fMonth(d) { return fmt(d, { month: 'long', year: 'numeric' }); }
 function fWeekdays(start) {
   const out = [];
@@ -287,9 +295,9 @@ function fWeekdays(start) {
 }
 function remLabel(m) {
   if (m === 0) return t('remAt');
-  if (m < 60) return t('uMin', { n: m });
-  if (m < 1440) return t('uHr', { n: m / 60 });
-  return t('uDays', { n: m / 1440 });
+  if (m % 10080 === 0) return t(m === 10080 ? 'uWk1' : 'uWks', { n: m / 10080 });
+  if (m % 1440 === 0) return t(m === 1440 ? 'uDay1' : 'uDays', { n: m / 1440 });
+  return [m >= 60 ? t('uHr', { n: Math.floor(m / 60) }) : '', m % 60 ? t('uMin', { n: m % 60 }) : ''].filter(Boolean).join(' ');
 }
 function repeatLabel(r) {
   if (!r) return t('rNone');

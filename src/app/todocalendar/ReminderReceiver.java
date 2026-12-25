@@ -155,8 +155,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         boolean alarm = o.optBoolean("alarm");
         int id = nid(base(key));
         JSONObject lab = labels(c);
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if ("summary".equals(kind)) open.setAction(MainActivity.ACTION_TODAY);
+        boolean own = "task".equals(kind) || "event".equals(kind);          // a task or a countdown: a tap opens it
         Notification.Builder b = new Notification.Builder(c, "summary".equals(kind) ? CH_SUMMARY : alarm ? CH_ALARM : CH_REMIND)
                 .setSmallIcon(R.drawable.ic_notif)
                 .setColor(0xFFD63A22)
@@ -165,7 +164,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setStyle(new Notification.BigTextStyle().bigText(o.optString("text")))
                 .setCategory(alarm ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
-                .setContentIntent(PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+                .setContentIntent(MainActivity.tap(c, id, "summary".equals(kind) ? MainActivity.ACTION_TODAY : null, own ? o : null));
         if ("task".equals(kind)) {
             JSONObject x = new JSONObject();
             try { x.put("key", key); x.put("id", o.optString("id")); x.put("occ", o.optString("occ")); x.put("title", o.optString("title")); x.put("text", o.optString("text"));
@@ -277,10 +276,9 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
     private static void showFocus(Context c, String title, String text) {
         channels(c);
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         Notification n = new Notification.Builder(c, CH_FOCUS).setSmallIcon(R.drawable.ic_notif).setColor(0xFFD63A22)
                 .setContentTitle(title).setContentText(text).setAutoCancel(true)
-                .setContentIntent(PendingIntent.getActivity(c, 4, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build();
+                .setContentIntent(MainActivity.tap(c, 4, null, null)).build();
         try { c.getSystemService(NotificationManager.class).notify(7003, n); } catch (SecurityException ignored) { }
     }
 }

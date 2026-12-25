@@ -36,13 +36,12 @@ final class Countdown {
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         long at = o.optLong("at");
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         Notification n = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.ic_notif).setColor(0xFFD63A22)
                 .setContentTitle(o.optString("title")).setContentText(o.optString("when"))
                 .setWhen(at).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 .setOngoing(true).setOnlyAlertOnce(true)
-                .setContentIntent(PendingIntent.getActivity(c, 5, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .setContentIntent(MainActivity.tap(c, 5, null, o))
                 .build();
         try { nm.notify(ID, n); } catch (SecurityException ignored) { }
         // move on to the next item when this one is due
@@ -58,10 +57,9 @@ final class Countdown {
         NotificationChannel ch = new NotificationChannel(CH_BADGE, "Overdue count", NotificationManager.IMPORTANCE_MIN);
         ch.setShowBadge(true);
         nm.createNotificationChannel(ch);
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         Notification b = new Notification.Builder(c, CH_BADGE).setSmallIcon(R.drawable.ic_notif).setColor(0xFFD63A22)
                 .setContentTitle(text).setNumber(n).setOnlyAlertOnce(true).setBadgeIconType(Notification.BADGE_ICON_SMALL)
-                .setContentIntent(PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .setContentIntent(MainActivity.tap(c, 7, MainActivity.ACTION_TODAY, null))
                 .build();
         try { nm.notify(BADGE_ID, b); } catch (SecurityException ignored) { }
     }

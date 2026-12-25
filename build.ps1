@@ -19,7 +19,8 @@ function Invoke-Step($what, [scriptblock]$cmd) {
 }
 
 if (Get-Command node -ErrorAction SilentlyContinue) {
-    Invoke-Step 'Tests' { & node --test "$root\tests" | Select-String -Pattern '(pass|fail) \d+$|not ok|^. .*failed' }
+    $tests = @(Get-ChildItem "$root\tests" -Filter *.test.js | ForEach-Object FullName)      # a folder name does not work on Node 22 and later
+    Invoke-Step 'Tests' { & node --test $tests | Select-String -Pattern '(pass|fail) \d+$|not ok|^. .*failed' }
 }
 
 if (Test-Path $b) { Remove-Item -Recurse -Force $b }

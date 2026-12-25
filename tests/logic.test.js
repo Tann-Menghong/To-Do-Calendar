@@ -1,4 +1,4 @@
-// Run: node --test tests/
+// Run: node --test
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../assets/js/logic.js');
@@ -135,6 +135,15 @@ test('quick add parsing', () => {
   assert.equal(r.catName, 'friends'); assert.equal(r.title, 'Lunch with');
 });
 
+test('reminders weeks before a repeating task are planned in time', () => {
+  const now = at('2026-12-22', '12:00'), st = o => ({ settings: L.DEFAULT_SETTINGS, tasks: [T(Object.assign({ id: 'a', time: '10:00', rems: [0, 28 * 1440] }, o))] });
+  const long = o => L.reminders(st(o), now, () => '').filter(r => r.before).map(r => r.occ);
+  assert.equal(long({ date: '2026-12-01', repeat: { f: 'week', n: 1 } })[0], '2027-01-26');       // 28 days before is 29 December
+  assert.equal(long({ date: '2026-12-01', repeat: { f: 'day', n: 1 } })[0], '2027-01-20');
+  assert.equal(long({ date: '2026-12-01', repeat: { f: 'day', n: 1 } }).length, 21);              // three weeks ahead, like the others
+  assert.deepEqual(long({ date: '2027-03-01' }), ['2027-03-01']);
+});
+
 test('ics import', () => {
   const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'SUMMARY:Team sync\\, weekly', 'DTSTART;TZID=Asia/Phnom_Penh:20270104T090000',
     'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270301T000000Z', 'DESCRIPTION:Room 2\\nBring notes', 'END:VEVENT',
@@ -251,7 +260,7 @@ test('spreadDay moves only low/normal, untimed, one-off tasks to lighter days', 
   assert.deepEqual(L.spreadDay(ts.slice(0, 3), k, 5), []);
 });
 
-test('insights: overdue, busy tomorrow, habit at risk, best hours', () => {
+test('insights: busy tomorrow, habit at risk, best hours', () => {
   const now = at('2026-12-22', '08:00'), done = [];
   for (let i = 0; i < 20; i++) done.push(T({ title: 'd' + i, date: '2026-12-10', done: true, doneAt: at('2026-12-10', i < 14 ? '19:30' : '08:00') }));
   const store = { settings: {}, tasks: [
@@ -260,7 +269,7 @@ test('insights: overdue, busy tomorrow, habit at risk, best hours', () => {
     ...Array.from({ length: 7 }, (_, i) => T({ title: 'tm' + i, date: '2026-12-23', prio: 0 })),
     ...done] };
   const ins = L.insights(store, now), by = Object.fromEntries(ins.map(x => [x.type, x]));
-  assert.equal(by.late.n, 1);
+  assert.ok(!by.late, 'overdue tasks are a group at the top of Today, not a tip');
   assert.equal(by.busy.n, 8);                                   // 7 one-offs + the daily Gym
   assert.ok(by.busy.move >= 1);
   assert.equal(by.habit.title, 'Gym'); assert.equal(by.habit.n, 3);

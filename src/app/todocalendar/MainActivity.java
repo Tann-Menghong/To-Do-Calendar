@@ -2,6 +2,8 @@ package app.todocalendar;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -15,12 +17,26 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
+import java.util.Collections;
+import java.util.List;
+
 public class MainActivity extends Activity {
     interface Result { void done(int code, Intent data); }
 
     static final String ACTION_ADD = "app.todocalendar.ADD";
     static final String ACTION_TODAY = "app.todocalendar.TODAY";
     static final String ACTION_AI = "app.todocalendar.AI";
+    private static final String ACTION_OPEN = "app.todocalendar.OPEN";
+    /** What a tap on a notification or the widget does: opens the app and, when o is a task ({id, occ}), that task.
+     *  Each task has its own address, because Android tells two of these apart by the address and not by what is inside. */
+    static PendingIntent tap(Context c, int code, String action, JSONObject o) {
+        Intent i = new Intent(c, MainActivity.class).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (o != null && !o.optString("id").isEmpty())
+            i.setAction(ACTION_OPEN).setData(new Uri.Builder().scheme("todo").authority("open").appendPath(o.optString("id")).appendPath(o.optString("occ")).build());
+        return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
     /* Text shared from another app (Share > To-do Calendar), kept until the page takes it. */
     private static volatile String shared = null;
     static String takeShared() { String s = shared; shared = null; return s == null ? "" : s; }
@@ -80,10 +96,16 @@ public class MainActivity extends Activity {
 
     private static String intentAction(Intent i) {
         if (i == null || i.getAction() == null) return null;
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;       // opened from the recent apps: that request is an old one
         switch (i.getAction()) {
             case ACTION_ADD: return "add";
             case ACTION_TODAY: return "today";
             case ACTION_AI: return "ai";
+            case ACTION_OPEN: {                                     // other apps can send this too: only a plain id and a day may reach the page
+                List<String> p = i.getData() == null ? Collections.<String>emptyList() : i.getData().getPathSegments();
+                String id = p.isEmpty() ? "" : p.get(0), day = p.size() < 2 ? "" : p.get(1);
+                return id.matches("[A-Za-z0-9_-]{1,80}") && day.matches("([0-9]{4}-[0-9]{2}-[0-9]{2})?") ? "task:" + id + "@" + day : "today";
+            }
             case Intent.ACTION_SEND: {
                 CharSequence sub = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT), txt = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 String a = sub == null ? "" : sub.toString().trim(), b = txt == null ? "" : txt.toString().trim();

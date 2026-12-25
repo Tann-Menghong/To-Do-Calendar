@@ -17,7 +17,7 @@ const validTime = t => t === '' || (typeof t === 'string' && /^([01]\d|2[0-3]):[
 
 /* ---------- store shape ---------- */
 const DEFAULT_SETTINGS = {
-  lang: 'en', khNum: false, weekStart: 0, holidays: true,
+  lang: 'en', khNum: false, h24: false, weekStart: 0, holidays: true, lunar: true,
   theme: 'system', accent: 'vermilion', size: 100,
   rems: [0], allDayTime: '09:00', snoozeMin: 10, summary: '', ongoing: false, badge: false,
   aiEngine: 'auto', pcUrl: '', pcKey: '', pcModel: 'qwen3.5:4b',
@@ -59,9 +59,12 @@ function normTask(t) {
   if (!n.snooze || typeof n.snooze !== 'object') n.snooze = {};
   if (n.skip && typeof n.skip !== 'object') delete n.skip;
   if (!Array.isArray(n.subs)) n.subs = [];
+  if (n.kind === 'event') { n.done = false; n.doneAt = 0; n.doneOn = {}; }      // a countdown passes, it is never ticked off
   if (n.done && !n.doneAt) n.doneAt = n.up || Date.now();
   return n;
 }
+/* The focus timer as it was when Android closed the app, or null. */
+const runOf = r => r && ['work', 'break'].includes(r.phase) && r.left >= 0 && r.endAt >= 0 ? r : null;
 
 function migrate(raw) {
   let s = raw;
@@ -73,6 +76,7 @@ function migrate(raw) {
     tasks: (Array.isArray(s.tasks) ? s.tasks : []).filter(t => t && t.title).map(normTask),
     cats: Array.isArray(s.cats) ? s.cats : DEFAULT_CATS.map(c => Object.assign({ up: 1 }, c)),
     focus: Array.isArray(s.focus) ? s.focus : [],
+    run: runOf(s.run), gone: mergeGone(s.gone),
     settings: Object.assign({}, DEFAULT_SETTINGS, migrateWork(s.settings) || {})
   };
 }
@@ -126,11 +130,22 @@ function occurrences(t, from, to) {
   for (let i = 0; k <= end && i < 1500; i++, k = addDays(k, 1)) if (occursOn(t, k)) out.push(k);
   return out;
 }
-function nextOcc(t, from, limit = 800) {
+/* The first day from `from` on that the task falls on. Months and years are stepped over whole, so "every 10 years" is found too. */
+function nextOcc(t, from, limit = 1500) {
   if (single(t)) return t.date >= from ? t.date : null;
-  let k = t.date > from ? t.date : from;
-  for (let i = 0; i < limit; i++, k = addDays(k, 1)) {
-    if (t.repeat.until && k > t.repeat.until) return null;
+  const r = t.repeat, start = t.date > from ? t.date : from;
+  if (r.f === 'month' || r.f === 'year') {
+    const s = pk(t.date), a = pk(start), step = Math.max(1, (r.n | 0) || 1) * (r.f === 'year' ? 12 : 1);
+    let m = Math.floor(((a.getFullYear() - s.getFullYear()) * 12 + a.getMonth() - s.getMonth()) / step) * step;
+    for (let i = 0; i < limit; i++, m += step) {
+      const y = s.getFullYear() + Math.floor((s.getMonth() + m) / 12), mo = (s.getMonth() + m) % 12, k = key(new Date(y, mo, Math.min(s.getDate(), dim(y, mo))));
+      if (r.until && k > r.until) return null;
+      if (k >= start && occursOn(t, k)) return k;
+    }
+    return null;
+  }
+  for (let i = 0, k = start; i < limit; i++, k = addDays(k, 1)) {
+    if (r.until && k > r.until) return null;
     if (occursOn(t, k)) return k;
   }
   return null;
@@ -296,14 +311,15 @@ function migrateWork(st) {
 
 /* ---------- reminders handed to Android ---------- */
 function reminders(store, now, text, summary, workText) {
-  const s = store.settings, out = [], today = todayKey(now), horizon = addDays(today, 21);
+  const s = store.settings, out = [], today = todayKey(now);
   for (const t of store.tasks) {
     if (t.deleted || !t.date) continue;
+    const rems = [...new Set((t.rems || []).map(Number))].filter(r => r >= 0).sort((a, b) => b - a);
+    const horizon = addDays(today, 21 + Math.ceil((rems[0] || 0) / 1440));             // far enough for a reminder weeks before
     const ks = single(t) ? [t.date] : occurrences(t, addDays(today, -1), horizon);
     if (!single(t)) for (let k = addDays(ks.length ? ks[ks.length - 1] : today, 1); ks.filter(x => x > today).length < 2; k = addDays(k, 1)) {
       k = nextOcc(t, k); if (!k) break; ks.push(k);                 // monthly, yearly...: always the next two, also beyond the horizon
     }
-    const rems = [...new Set((t.rems || []).map(Number))].filter(r => r >= 0).sort((a, b) => b - a);
     for (const k of ks) {
       if (isDone(t, k)) continue;
       const base = remBase(t, k, s.allDayTime), msg = text(t, k);
@@ -503,11 +519,46 @@ function parseQuick(input, now = Date.now(), cats = []) {
   return r;
 }
 
+/* ---------- .ics export ---------- */
+/* Open tasks and countdowns with a date, as a calendar file: { n, text }. "Repeat after done" has no fixed days, so only
+   its next day goes out. Times name the time zone, unless its clock changes in summer: then they are plain local times. */
+const ICS_DAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+function toICS(store, now = Date.now()) {
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, '\\$&'), utc = ms => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '');
+  const off = m => -new Date(new Date(now).getFullYear(), m, 1).getTimezoneOffset(), o = off(0), tz = o === off(6) ? Intl.DateTimeFormat().resolvedOptions().timeZone || '' : '';
+  const day = (k, time) => k.replace(/-/g, '') + (time ? 'T' + time.replace(':', '') + '00' : ''), when = (name, ks, t) => name + (t.time ? (tz && ';TZID=' + tz) + ':' : ';VALUE=DATE:') + ks.map(k => day(k, t.time)).join(',');
+  const fold = s => { let o = '', n = 0; for (const c of s) { const p = c.codePointAt(0), b = p < 128 ? 1 : p < 2048 ? 2 : p < 65536 ? 3 : 4; if (n + b > 75) { o += '\r\n '; n = 1; } o += c; n += b; } return o; };
+  const rule = t => {
+    const r = t.repeat, d = pk(t.date), n = r.n > 1 ? ';INTERVAL=' + r.n : '', dd = d.getDate();
+    return { day: 'DAILY' + n, wkd: 'WEEKLY;BYDAY=MO,TU,WE,TH,FR', week: 'WEEKLY' + n + ';WKST=SU;BYDAY=' + (r.days && r.days.length ? r.days : [d.getDay()]).map(i => ICS_DAY[i]),
+      month: 'MONTHLY' + n + (dd > 28 ? ';BYMONTHDAY=' + (dd === 31 ? -1 : dd) : ''), year: 'YEARLY' + n + (dd === 29 && d.getMonth() === 1 ? ';BYMONTH=2;BYMONTHDAY=-1' : '') }[r.f] + (r.until ? ';UNTIL=' + (tz && t.time ? utc(hm(pk(r.until), '23:59').getTime()) : day(r.until, t.time && '23:59')) : '');
+  };
+  // "Every month on the 30th" is the last day of February here. Other calendars leave February out, so ten years of them are added.
+  const feb = (t, k) => t.repeat.f !== 'month' || pk(t.date).getDate() < 29 || t.date.endsWith('31') ? [] : Array.from({ length: 10 }, (_, i) => key(new Date(+k.slice(0, 4) + i, 2, 0)))
+    .filter(x => x >= k && x.slice(8) < t.date.slice(8) && occursOn(t, x));
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//To-do Calendar//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:To-do Calendar'], allDay = minOf(store.settings.allDayTime || '09:00'); let n = 0;
+  if (tz) { const z = (o < 0 ? '-' : '+') + pad(Math.floor(Math.abs(o) / 60)) + pad(Math.abs(o) % 60); out.push('BEGIN:VTIMEZONE', 'TZID:' + tz, 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:' + z, 'TZOFFSETTO:' + z, 'END:STANDARD', 'END:VTIMEZONE'); }
+  for (const t of store.tasks) {
+    if (t.deleted || !t.date || (!t.repeat && t.done)) continue;
+    const k = single(t) ? t.date : nextOcc(t, t.date); if (!k) continue;
+    const c = store.cats.find(x => x.id === t.cat), info = [t.notes, ...t.subs.map(s => (s.d ? '☑ ' : '☐ ') + s.t)].filter(Boolean).join('\n'), skip = Object.keys(t.skip || {}).filter(x => x > k).sort();
+    out.push('BEGIN:VEVENT', 'UID:' + esc(t.id) + '@todo-calendar', 'DTSTAMP:' + utc(now), when('DTSTART', [k], t), ...(t.time ? [`DURATION:PT${t.est || 30}M`] : []), 'SUMMARY:' + esc(t.title));
+    if (!single(t)) { const more = feb(t, k); out.push('RRULE:FREQ=' + rule(t)); if (more.length) out.push(when('RDATE', more, t)); if (skip.length) out.push(when('EXDATE', skip, t)); }
+    if (info) out.push('DESCRIPTION:' + esc(info));
+    if (c) out.push('CATEGORIES:' + esc(c.name));
+    if (t.prio !== 1) out.push('PRIORITY:' + (t.prio ? 1 : 9));
+    for (const r of t.rems) { const m = (t.time ? 0 : allDay) - r; out.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(t.title), `TRIGGER:${m < 0 ? '-' : ''}PT${Math.abs(m)}M`, 'END:VALARM'); }
+    out.push('END:VEVENT'); n++;
+  }
+  return { n, text: [...out, 'END:VCALENDAR', ''].map(fold).join('\r\n') };
+}
+
 /* ---------- .ics import ---------- */
-function parseICS(text, now = Date.now()) {
+function parseICS(text, now = Date.now(), allDay = '09:00') {
   const lines = String(text).replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
-  const out = [], unesc = s => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
-  let ev = null;
+  const out = [], unesc = s => s.replace(/\\([nN,;\\])/g, (_, c) => /n/i.test(c) ? '\n' : c);
+  let ev = null, bell = false;                                      // bell: inside a reminder, which has a description of its own
+  const len = v => { const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?$/.exec(v.trim()); return m ? (m[1] === '-' ? -1 : 1) * ((m[2] | 0) * 10080 + (m[3] | 0) * 1440 + (m[4] | 0) * 60 + (m[5] | 0)) : null; };
   const dt = v => {
     const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(v.trim());
     if (!m) return null;
@@ -515,22 +566,35 @@ function parseICS(text, now = Date.now()) {
     const d = m[7] ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5])) : new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]);
     return { date: key(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
   };
+  const finish = ({ end, bells, count, ...e }) => {                 // the length and the reminders can come before the start
+    if (!e.title || !e.date) return;
+    if (count) { const x = normTask(Object.assign({}, e, { skip: null })); let k = nextOcc(x, x.date); for (let i = 1; k && i < Math.min(count, 2000); i++) k = nextOcc(x, addDays(k, 1)); if (k) e.repeat.until = k; }   // "10 times"
+    if (e.time && end) { const m = typeof end === 'number' ? end : (hm(pk(end.date), end.time || '00:00') - hm(pk(e.date), e.time)) / 60000; if (m > 0 && m <= 1440) e.est = m; }
+    if (bells) e.rems = [...new Set(bells.map(m => Math.max(0, (e.time ? 0 : minOf(allDay)) - m)))].sort((a, b) => a - b);
+    out.push(e);
+  };
   for (const line of lines) {
-    if (line === 'BEGIN:VEVENT') { ev = {}; continue; }
-    if (line === 'END:VEVENT') { if (ev && ev.title && ev.date) out.push(ev); ev = null; continue; }
+    if (line === 'BEGIN:VEVENT') { ev = {}; bell = false; continue; }
+    if (line === 'END:VEVENT') { if (ev) finish(ev); ev = null; continue; }
     if (!ev) continue;
+    if (line === 'BEGIN:VALARM' || line === 'END:VALARM') { bell = line[0] === 'B'; continue; }
     const i = line.indexOf(':'); if (i < 0) continue;
     const name = line.slice(0, i).split(';')[0].toUpperCase(), val = line.slice(i + 1);
-    if (name === 'SUMMARY') ev.title = unesc(val).trim().slice(0, 140);
+    if (bell) { const m = name === 'TRIGGER' ? len(val) : null; if (m !== null) (ev.bells = ev.bells || []).push(m); continue; }
+    if (name === 'DURATION') ev.end = len(val);
+    else if (name === 'DTEND') ev.end = dt(val);
+    else if (name === 'SUMMARY') ev.title = unesc(val).trim().slice(0, 140);
     else if (name === 'DESCRIPTION') ev.notes = unesc(val).trim().slice(0, 1000);
     else if (name === 'DTSTART') { const d = dt(val); if (d) Object.assign(ev, d); }
+    else if (name === 'EXDATE') for (const v of val.split(',')) { const d = dt(v); if (d) (ev.skip = ev.skip || {})[d.date] = 1; }        // days taken out of the series
     else if (name === 'RRULE') {
       const p = Object.fromEntries(val.split(';').map(x => x.split('=')));
       const f = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[p.FREQ];
       if (f) {
         ev.repeat = { f, n: parseInt(p.INTERVAL, 10) || 1 };
-        if (f === 'week' && p.BYDAY) ev.repeat.days = p.BYDAY.split(',').map(d => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].indexOf(d.slice(-2))).filter(x => x >= 0);
-        if (p.UNTIL) { const u = dt(p.UNTIL); if (u) ev.repeat.until = u.date; }
+        if (f === 'week' && p.BYDAY) ev.repeat.days = p.BYDAY.split(',').map(d => ICS_DAY.indexOf(d.slice(-2))).filter(x => x >= 0);
+        if (f === 'week' && ev.repeat.n === 1 && String((ev.repeat.days || []).slice().sort()) === '1,2,3,4,5') ev.repeat = { f: 'wkd', n: 1 };
+        if (p.UNTIL) { const u = dt(p.UNTIL); if (u) ev.repeat.until = u.date; } else ev.count = parseInt(p.COUNT, 10) || 0;
       }
     }
   }
@@ -545,16 +609,57 @@ function mergeById(a = [], b = []) {
   for (const x of b) { if (!x || !x.id) continue; const o = m.get(x.id); if (!o || (x.up || 0) > (o.up || 0)) m.set(x.id, x); }
   return [...m.values()];
 }
+/* store.gone keeps the id of everything deleted for good, and when. Without it the copy on the PC would bring the item back
+   at the next sync. An item changed after that time stays: it was restored. Ids are forgotten after about a year. */
+function mergeGone(...maps) {
+  const out = {};
+  for (const m of maps) if (m && typeof m === 'object') for (const [id, at] of Object.entries(m)) if (at > (out[id] || 0)) out[id] = at;
+  return out;
+}
+const isGone = (gone, x) => !!gone[x.id] && gone[x.id] >= (x.up || 0);
+function forget(store, ids, now = Date.now()) {
+  store.gone = mergeGone(store.gone, Object.fromEntries(ids.map(id => [id, now])));
+  const out = new Set(ids);
+  store.tasks = store.tasks.filter(t => !out.has(t.id)); store.cats = store.cats.filter(c => !out.has(c.id));
+  return store;
+}
 function merge(local, remote) {
+  const gone = mergeGone(local.gone, remote.gone);
   return Object.assign({}, local, {
-    tasks: mergeById(local.tasks, (remote.tasks || []).map(normTask)),
-    cats: mergeById(local.cats, remote.cats),
-    focus: mergeById(local.focus, remote.focus)
+    tasks: mergeById(local.tasks, (remote.tasks || []).map(normTask)).filter(t => !isGone(gone, t)),
+    cats: mergeById(local.cats, remote.cats).filter(c => !isGone(gone, c)),
+    focus: mergeById(local.focus, remote.focus), gone
   });
 }
+/* A backup file joins the store; the newer copy of each item wins. What was deleted for good since then comes back. */
+function restore(store, j, now = Date.now()) {
+  const gone = mergeGone(store.gone);
+  const back = x => { if (!gone[x.id]) return x; delete gone[x.id]; return Object.assign({}, x, { up: now }); };
+  const tasks = (j.tasks || []).filter(t => t && t.title).map(back), cats = (Array.isArray(j.cats) ? j.cats : []).filter(c => c && c.id).map(back);
+  return merge(Object.assign({}, store, { gone }), { tasks, cats, focus: Array.isArray(j.focus) ? j.focus : [] });
+}
+/* The settings that go into a backup file. The PIN, the pay and the PC address and key never do. What comes back from a file
+   is checked first: a damaged file must not stop the app. */
+const TAKE = ('lang khNum h24 weekStart holidays lunar theme accent size rems allDayTime snoozeMin summary evening ongoing badge focusWork focusBreak tips smartGuess ' +
+  'work workSched workAhead workRemind workLog workHol workOff workOn workWidget workTravel workBreaks tpl planFrom planTo sort calMode').split(' ');
+const isTime = v => v !== '' && validTime(v);
+const SOUND = { lang: v => v === 'en' || v === 'km', size: v => v >= 80 && v <= 200, allDayTime: isTime, planFrom: isTime, planTo: isTime, summary: validTime, evening: validTime,
+  rems: v => v.every(m => m >= 0), workOff: v => v.every(validKey), workOn: v => v.every(validKey), tpl: v => v.every(x => x && x.id && typeof x.title === 'string'),
+  workSched: v => v.length === 7 && v.every(d => Array.isArray(d) && d.every(p => Array.isArray(p) && isTime(p[0]) && isTime(p[1]))),
+  workLog: v => Object.entries(v).every(([k, d]) => validKey(k) && d && typeof d === 'object') };
+function pickSettings(s) {
+  const kind = v => v === null ? 'none' : Array.isArray(v) ? 'list' : typeof v, out = {};
+  for (const k of TAKE) if (s && kind(s[k]) === kind(DEFAULT_SETTINGS[k]) && (!SOUND[k] || SOUND[k](s[k]))) out[k] = s[k];
+  return out;
+}
+/* The file's settings replace yours; the record of your work hours and your templates are joined, so nothing you have is lost. */
+const joinSettings = (mine, file) => Object.assign({}, file, file.workLog && { workLog: Object.assign({}, file.workLog, mine.workLog) },
+  file.tpl && { tpl: [...(mine.tpl || []), ...file.tpl.filter(x => !(mine.tpl || []).some(y => y.id === x.id || y.title.toLowerCase() === x.title.toLowerCase()))].slice(0, 20) });
 function purge(store, now = Date.now(), days = 30) {
-  const cut = now - days * 86400000;
-  store.tasks = store.tasks.filter(t => !t.deleted || t.deleted > cut);
+  const cut = now - days * 86400000, old = store.tasks.filter(t => t.deleted && t.deleted <= cut);
+  const gone = mergeGone(store.gone, Object.fromEntries(old.map(t => [t.id, Math.max(t.deleted, t.up || 0)])));
+  store.gone = Object.fromEntries(Object.entries(gone).filter(([, at]) => now - at < 400 * 86400000));
+  store.tasks = store.tasks.filter(t => !old.includes(t));
   return store;
 }
 
@@ -619,13 +724,15 @@ const LOW = /\b(maybe|someday|sometime|optional|if\s+time)\b|ប្រហែល/
 /* 2 = high, 0 = low, null = no hint. */
 const guessPrio = title => HIGH.test(title) ? 2 : LOW.test(title) ? 0 : null;
 
-/* Other open timed items on day k within `win` minutes of task t's time. */
+/* Other open timed items on day k that meet task t: the one that starts first still runs (its time needed, or `win` minutes) when the other starts. */
+const minOf = time => +time.slice(0, 2) * 60 + +time.slice(3, 5);
 function clashes(tasks, t, k, win = 30) {
   if (!t.time) return [];
-  const at = hm(pk(k), t.time).getTime(), out = [];
+  const out = [];
   for (const x of tasks) {
     if (x.deleted || x.id === t.id || !x.time || isDone(x, k) || !occursOn(x, k)) continue;
-    if (Math.abs(hm(pk(k), x.time).getTime() - at) < win * 60000) out.push(x);
+    const d = minOf(x.time) - minOf(t.time), first = d > 0 ? t : x;
+    if (Math.abs(d) < (first.est || win)) out.push(x);
   }
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }
@@ -678,8 +785,6 @@ function bestHours(tasks, min = 15) {
 /* Tips for today's view. Each: { type, ... } — the page turns them into text and buttons. */
 function insights(store, now = Date.now(), busyMax = 5) {
   const tasks = store.tasks, today = todayKey(now), tm = addDays(today, 1), out = [];
-  const late = lateList(tasks, now).filter(i => single(i.t) && i.k < today);
-  if (late.length) out.push({ type: 'late', n: late.length });
   const loose = planTasks(tasks, today, now).length;
   if (loose > 1) out.push({ type: 'plan', n: loose });
   const tmLoad = load(tasks, tm), spread = spreadDay(tasks, tm, busyMax);
@@ -947,7 +1052,7 @@ const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, 
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
   completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
   FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks,
-  single, nextAfter, planTasks, planDay, PLAN_MIN, lanes, links,
+  single, nextAfter, forget, restore, toICS, pickSettings, joinSettings, planTasks, planDay, PLAN_MIN, lanes, links,
   payOn, earned, nextPayday, habitStats, habits, parseLines, goBack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

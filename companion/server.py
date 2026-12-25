@@ -185,6 +185,16 @@ def merge_by_id(a, b):
     return list(m.values())
 
 
+def merge_gone(*maps):
+    """Ids deleted for good and when (see mergeGone in assets/js/logic.js): they must not come back from the other copy."""
+    out = {}
+    for m in maps:
+        for k, at in (m.items() if isinstance(m, dict) else ()):
+            if isinstance(at, (int, float)) and at > out.get(k, 0):
+                out[k] = at
+    return out
+
+
 def sync(incoming):
     with lock:
         store = read_store()
@@ -192,10 +202,15 @@ def sync(incoming):
             store = {'v': 2, 'tasks': [], 'cats': [], 'focus': [], 'settings': {}}
         for k in ('tasks', 'cats', 'focus'):
             store[k] = merge_by_id(store.get(k), incoming.get(k))
-        cut = (time.time() - 30 * 86400) * 1000
-        store['tasks'] = [t for t in store['tasks'] if not t.get('deleted') or t['deleted'] > cut]
+        now = time.time() * 1000
+        cut = now - 30 * 86400_000
+        old = [t for t in store['tasks'] if t.get('deleted') and t['deleted'] <= cut]
+        gone = merge_gone(store.get('gone'), incoming.get('gone'), {t['id']: max(t['deleted'], t.get('up') or 0) for t in old})
+        for k in ('tasks', 'cats'):
+            store[k] = [x for x in store[k] if not (x['id'] in gone and gone[x['id']] >= (x.get('up') or 0))]
+        store['gone'] = {k: at for k, at in gone.items() if now - at < 400 * 86400_000}
         write_store(store)
-        return {k: store[k] for k in ('tasks', 'cats', 'focus')}
+        return {k: store[k] for k in ('tasks', 'cats', 'focus', 'gone')}
 
 
 # ---------- HTTP ----------

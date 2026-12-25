@@ -7,6 +7,22 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Khmer lunar calendar, reminders and backups (2.0.16)
+- **Khmer lunar calendar:** Calendar shows the moon day, the lunar month and the Buddhist year (for example *1 waning, Migasir · BE 2570*).
+  Small moons mark the holy days: 8 and 15 waxing, 8 waning and the last day of the month. The morning summary and the evening
+  preview name them too. It covers 1900 to 2100. Turn it off in *Settings > Language & calendar*.
+- **Overdue tasks** are now at the top of Today, with one button to move them all to today.
+- **Tap to open:** a tap on a reminder, on the countdown or on a task in the widget opens that task. *Complete* is at the top of it.
+- **Your own reminder times:** tap *+ Other time* in a task or in *Settings > Reminders*, for example 3 days or 90 minutes before.
+- **Export as a calendar (.ics):** open tasks and countdowns with their repeats, skipped days and reminders, for Google Calendar and
+  others. *Import .ics* now also reads reminders, the length, days taken out of a series and "10 times".
+- **Backups** now hold your settings too: look, reminders, work hours and templates, but not the PIN or your pay. When you restore a
+  file, the app asks before it changes your settings.
+- **24-hour clock** in *Settings > Language & calendar*. The **clash** warning also looks at the time a task needs.
+- Fixes: tasks repeating every 3 years or more were not found; a running focus session was lost when Android closed the app; items
+  deleted for good came back from the PC at the next sync (copy the new `companion/server.py` to the PC too); quick add for
+  another day moved the Today page to that day; countdowns could be ticked off by *Select*; deleting a list in Settings can be undone.
+
 ## Fixes and one-day changes (2.0.15)
 - **Skip or move one day of a repeating task:** open it and tap *Skip Dec 24*, or hold it in the calendar and drag it to another
   day or time. Only that day changes; the others stay, and a streak goes on over a skipped day.
@@ -126,7 +142,7 @@ All of this works offline and learns only from your own tasks on the phone.
   - **your PC:** any [Ollama](https://ollama.com) model, through the companion server, when the phone is on the same Wi-Fi.
 - **Focus timer:** a 25/5-minute timer linked to a task, which keeps running in the background.
 - **Stats:** done per week, streak, on-time rate, by category, focus minutes.
-- **Your data:** everything stays on the phone. Backup and restore to a file, CSV export, `.ics` calendar import,
+- **Your data:** everything stays on the phone. Backup and restore to a file, CSV export, `.ics` calendar import and export,
   sync with the PC companion. Optional PIN or fingerprint lock.
 - Light, dark or system theme; five colours; text size; Khmer numerals.
 
@@ -153,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File native\build-native.ps1
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-`build.ps1` runs the tests (`node --test tests`), then aapt2, javac, d8, packs the native libraries, aligns and
+`build.ps1` runs the tests (`node --test`), then aapt2, javac, d8, packs the native libraries, aligns and
 signs. The first build creates `todo-release.keystore` and `signing.local.ps1`; keep both private and safe, since
 updates only install over the app when signed with the same key.
 
@@ -161,7 +177,7 @@ updates only install over the app when signed with the same key.
 
 | Path | What |
 | --- | --- |
-| `assets/` | the app's interface: `index.html`, `js/logic.js` (dates, repeats, reminders, parsing, sync, stats), `js/app.js`, `js/ai.js`, `js/i18n.js`, `js/holidays.js`, `js/native.js` |
+| `assets/` | the app's interface: `index.html`, `js/logic.js` (dates, repeats, reminders, parsing, sync, stats), `js/app.js`, `js/ai.js`, `js/i18n.js`, `js/holidays.js`, `js/lunar.js` (Khmer lunar calendar), `js/native.js` |
 | `src/app/todocalendar/` | Android side: WebView, reminders, alarm screen, widget, countdown notification, on-phone AI |
 | `native/` | JNI wrapper around llama.cpp |
 | `companion/` | the PC server |

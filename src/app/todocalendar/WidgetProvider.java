@@ -13,7 +13,7 @@ import android.widget.RemoteViews;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Home screen widget: the next task's countdown and today's list, with boxes to tick tasks off. */
+/** Home screen widget: the next task's countdown and today's list. The boxes tick tasks off, a tap on a task opens it. */
 public class WidgetProvider extends AppWidgetProvider {
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { render(c, m, ids); }
 
@@ -96,6 +96,7 @@ public class WidgetProvider extends AppWidgetProvider {
             v.setTextViewText(R.id.w_when, "");
             v.setViewVisibility(R.id.w_chrono, View.GONE);
         }
+        for (int part : new int[]{R.id.w_title, R.id.w_chrono, R.id.w_when}) v.setOnClickPendingIntent(part, MainActivity.tap(c, 13, null, next));
         JSONArray rows = day.optJSONArray("rows");
         v.removeAllViews(R.id.w_rows);
         for (int k = 0; rows != null && k < rows.length() && k < 8; k++) {
@@ -109,6 +110,7 @@ public class WidgetProvider extends AppWidgetProvider {
             JSONObject x = new JSONObject();
             try { x.put("key", o.optString("key")); x.put("id", o.optString("id")); x.put("occ", o.optString("occ")); x.put("title", o.optString("title")); x.put("widget", true); } catch (Exception ignored) { }
             r.setOnClickPendingIntent(R.id.r_box, ReminderReceiver.bcast(c, ReminderReceiver.DONE, "w/" + o.optString("key"), x, 3));
+            r.setOnClickPendingIntent(R.id.r_row, MainActivity.tap(c, 13, null, o));
             v.addView(R.id.w_rows, r);
         }
         boolean any = rows != null && rows.length() > 0;
@@ -119,10 +121,8 @@ public class WidgetProvider extends AppWidgetProvider {
         v.setTextViewText(R.id.w_late, late);
         v.setViewVisibility(R.id.w_late, late.isEmpty() ? View.GONE : View.VISIBLE);
 
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 10, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        Intent add = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_ADD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        v.setOnClickPendingIntent(R.id.w_add, PendingIntent.getActivity(c, 11, add, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.w_root, MainActivity.tap(c, 10, null, null));
+        v.setOnClickPendingIntent(R.id.w_add, MainActivity.tap(c, 11, MainActivity.ACTION_ADD, null));
         for (int id : ids) m.updateAppWidget(id, v);
     }
 }

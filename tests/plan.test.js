@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../assets/js/logic.js');
 const at = (k, t = '12:00') => L.hm(L.pk(k), t).getTime();
-const T = o => L.normTask(Object.assign({ title: 'x' }, o));
+const T = o => L.normTask(Object.assign({ title: 'x', created: 1 }, o));        // made at the same moment, so the order never depends on the clock
 const D = '2026-12-22', now = at(D, '10:02');               // a Tuesday, during morning work
 const store = (tasks, settings = {}) => L.migrate({ tasks, settings });
 const plan = (tasks, s, k = D, n = now) => { const r = L.planDay(store(tasks, s), k, n); return [r.items.map(x => x.t.id + ' ' + x.time), r.left.map(t => t.id)]; };
