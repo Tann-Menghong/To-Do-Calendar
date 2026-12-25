@@ -28,6 +28,7 @@ const DEFAULT_SETTINGS = {
   tips: true, tipsOff: '', smartGuess: true,
   work: false, workSched: DEF_SCHED(), workAhead: 10, workRemind: true, workLog: {}, workHol: true, workOff: [], workOn: [], workWidget: true,
   workTravel: 0, evening: '', tpl: [], planFrom: '07:00', planTo: '21:30',
+  payType: '', payRate: 0, payCur: '$', payDay: 0, payHide: false, workBreaks: 0,
   onboarded: false, sort: 'time', calMode: 'month'
 };
 const DEFAULT_CATS = [
@@ -348,6 +349,14 @@ function reminders(store, now, text, summary, workText) {
         if (!p.in && !p.out && at1 > now) { const m = workText(first ? (go ? 'go' : 'start') : 'back', p, next); out.push({ key: `work@${k}#${p.i}in`, id: 'work', occ: k, title: m.title, text: m.text, abs: at1, at: at1, nag: 0, alarm: false, kind: 'summary' }); }
         if (!p.out && p.re > now) { const m = workText(last ? 'end' : 'break', p, next); out.push({ key: `work@${k}#${p.i}out`, id: 'work', occ: k, title: m.title, text: m.text, abs: p.re, at: p.re, nag: 0, alarm: false, kind: 'summary' }); }
       });
+    }
+  }
+  const every = s.work && workText ? Math.max(0, s.workBreaks | 0) * 60000 : 0;
+  if (every >= 15 * 60000) for (let i = -1; i < 7; i++) {        // stretch and water: counted from each start, none just before a stop
+    const k = addDays(today, i);
+    for (const p of workPeriods(s, k)) for (let at = p.rs + every, n = 1; at <= p.re - 10 * 60000; at += every, n++) {
+      if (at <= now) continue;
+      const m = workText('rest', p); out.push({ key: `rest@${k}#${p.i}#${n}`, id: 'rest', occ: k, title: m.title, text: m.text, abs: at, at, nag: 0, alarm: false, kind: 'summary' });
     }
   }
   return out.sort((a, b) => a.at - b.at);
@@ -869,11 +878,72 @@ function csv(store, label) {
   return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n');
 }
 
+/* ---------- pay ---------- */
+/* An estimate from the work hours. Per day: the longest day of the week is a full day, a shorter one earns its share.
+   Per month: the salary is spread over that month's planned hours, so days off and holidays do not lower it. */
+const payOn = s => !!(s.work && ['hour', 'day', 'month'].includes(s.payType) && s.payRate > 0);
+const plannedMs = (s, from, to) => { let n = 0; for (let k = from; k <= to; k = addDays(k, 1)) for (const p of workPeriods(s, k)) n += p.len; return n; };
+const monthEnd = k => { const d = pk(k); return k.slice(0, 8) + pad(dim(d.getFullYear(), d.getMonth())); };
+function earned(s, from, to, now = Date.now()) {
+  if (!payOn(s)) return 0;
+  const mins = p => { const [a, b] = p.map(v => +v.slice(0, 2) * 60 + +v.slice(3, 5)); return b > a ? b - a : b - a + 1440; };
+  const full = Math.max(0, ...schedOf(s).map(d => (d || []).filter(p => p && p[0] && p[1]).reduce((n, p) => n + mins(p), 0))) * 60000, per = {};
+  let sum = 0;
+  for (const d of workReport(s, from, to, now).list) {
+    if (!d.worked) continue;
+    const m = d.k.slice(0, 7), base = s.payType === 'hour' ? 3600000 : s.payType === 'day' ? full : per[m] ?? (per[m] = plannedMs(s, m + '-01', monthEnd(d.k)));
+    if (base) sum += d.worked / base * s.payRate;
+  }
+  return sum;
+}
+function nextPayday(day, today) {
+  day |= 0; if (day < 1 || day > 31) return '';
+  const on = k => { const e = monthEnd(k); return k.slice(0, 8) + pad(Math.min(day, +e.slice(8))); };
+  return on(today) >= today ? on(today) : on(addDays(monthEnd(today), 1));
+}
+
+/* ---------- habits ---------- */
+/* Every repeating task: its last days, streaks and how often it was done in the last 30 days (today counts once done). */
+function habitStats(t, today, weekStart = 0, weeks = 12) {
+  if (!t || t.deleted || !t.date || single(t) || t.kind === 'event' || t.date > today) return null;
+  const far = addDays(today, -400), ks = occurrences(t, t.date > far ? t.date : far, today), due = new Set(ks);
+  let best = 0, run = 0, a = 0, b = 0;
+  for (const k of ks) {
+    const d = isDone(t, k); if (d) best = Math.max(best, ++run); else if (k !== today) run = 0;
+    if (dayDiff(k, today) < 30 && (d || k !== today)) { b++; if (d) a++; }
+  }
+  const cell = k => ({ k, s: k > today ? 'later' : !due.has(k) ? 'none' : isDone(t, k) ? 'done' : k === today ? 'open' : 'miss' });
+  const from = addDays(today, -((pk(today).getDay() - weekStart + 7) % 7) - 7 * (weeks - 1));
+  return { id: t.id, title: t.title, streak: habitStreak(t, today), best, done: a, due: b,
+    week: [6, 5, 4, 3, 2, 1, 0].map(i => cell(addDays(today, -i))), grid: Array.from({ length: weeks * 7 }, (_, i) => cell(addDays(from, i))) };
+}
+const habits = (store, today) => store.tasks.map(t => habitStats(t, today, store.settings.weekStart | 0)).filter(Boolean).sort((a, b) => b.streak - a.streak || b.done - a.done);
+
+/* ---------- a pasted list ---------- */
+const BULLET = /^[\s>]*(?:(?:[-*+–—](?=\s)|[•·●▪◦‣☐☑☒✓✔✅▢□]\uFE0F?|\[[ xX]?\]|[\d០-៩]{1,3}[.)](?=\s))\s*)+/u;
+function parseLines(text) {
+  const raw = String(text || '').split(/\r\n|\r|\n/).filter(l => l.trim()).slice(0, 200);
+  const items = raw.map(l => ({ b: BULLET.test(l), t: l.replace(BULLET, '').trim() })).filter(x => x.t);
+  let head = '';
+  if (items.length > 1 && !items[0].b && (/[:៖]$/.test(items[0].t) || items.slice(1).every(x => x.b))) head = items.shift().t.replace(/\s*[:៖]$/, '');
+  return { head, items: items.map(x => x.t), bullets: items.filter(x => x.b).length };
+}
+
+/* ---------- going back to a daily backup ---------- */
+/* The tasks become what they were. Tasks made since then go to the trash, not away. "up" is now, so a sync keeps this. */
+function goBack(store, old, now = Date.now()) {
+  const tasks = (old.tasks || []).filter(t => t && t.title).map(t => Object.assign(normTask(t), { up: now })), have = new Set(tasks.map(t => t.id));
+  const cats = (old.cats || []).map(c => Object.assign({}, c, { up: now })), cids = new Set(cats.map(c => c.id));
+  for (const t of store.tasks) if (!have.has(t.id)) tasks.push(Object.assign({}, t, t.deleted ? {} : { deleted: now, up: now }));
+  return { tasks, cats: [...cats, ...store.cats.filter(c => !cids.has(c.id))], focus: mergeById(store.focus, old.focus) };
+}
+
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
   instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
   completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
   FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks,
-  single, nextAfter, planTasks, planDay, PLAN_MIN, lanes, links };
+  single, nextAfter, planTasks, planDay, PLAN_MIN, lanes, links,
+  payOn, earned, nextPayday, habitStats, habits, parseLines, goBack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

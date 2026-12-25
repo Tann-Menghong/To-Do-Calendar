@@ -23,10 +23,12 @@ const call = (m, args = [], onProg) => new Promise((res, rej) => {
 const safe = (m, ...a) => { try { return A && typeof A[m] === 'function' ? A[m](...a) : undefined; } catch (e) { return undefined; } };
 const KEY = 'todo-cal-v2';
 
+const bk = () => { try { return JSON.parse(localStorage.getItem(KEY + '-bk')) || {}; } catch (e) { return {}; } };
+
 let saveTimer = 0, pending = null;
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.12'; },
+  version() { return safe('version') || '2.0.13'; },
 
   async load() {
     if (A) return safe('load') || '';
@@ -38,6 +40,18 @@ const N = {
     try { localStorage.setItem(KEY, json); } catch (e) {}
     if (web) { pending = json; clearTimeout(saveTimer); saveTimer = setTimeout(() => { fetch('api/data', { method: 'POST', body: pending, headers: { 'Content-Type': 'application/json' } }).catch(() => {}); }, 400); }
   },
+  /* Daily backups: names like 2026-12-23_45 (day_tasks), newest first. */
+  backups() {
+    if (A) { try { return JSON.parse(safe('backups') || '[]'); } catch (e) { return []; } }
+    return Object.keys(bk()).sort().reverse();
+  },
+  backupSave(name, json) {
+    if (A) { safe('backupSave', name, json); return; }
+    const m = bk(), day = name.split('_')[0] + '_'; for (const k of Object.keys(m)) if (k.startsWith(day)) delete m[k];
+    m[name] = json; for (const k of Object.keys(m).sort().reverse().slice(8)) delete m[k];
+    try { localStorage.setItem(KEY + '-bk', JSON.stringify(m)); } catch (e) {}
+  },
+  backupRead(name) { return A ? safe('backupRead', name) || '' : bk()[name] || ''; },
   takeInbox() { try { return JSON.parse(safe('takeInbox') || '[]'); } catch (e) { return []; } },
   takeShared() { return A ? String(safe('takeShared') || '') : ''; },
 
