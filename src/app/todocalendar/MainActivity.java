@@ -40,6 +40,12 @@ public class MainActivity extends Activity {
             i.setAction(ACTION_OPEN).setData(new Uri.Builder().scheme("todo").authority("open").appendPath(o.optString("id")).appendPath(o.optString("occ")).build());
         return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
+    /** A tap on a day of the month widget: opens the calendar on that day. */
+    static PendingIntent tapDay(Context c, String day) {
+        Intent i = new Intent(c, MainActivity.class).setAction(ACTION_OPEN).setData(new Uri.Builder().scheme("todo").authority("day").appendPath(day).build())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(c, 14, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
     /* Text shared from another app (Share > To-do Calendar), kept until the page takes it. */
     private static volatile String shared = null;
     static String takeShared() { String s = shared; shared = null; return s == null ? "" : s; }
@@ -117,6 +123,7 @@ public class MainActivity extends Activity {
             case ACTION_OPEN: {                                     // other apps can send this too: only a plain id and a day may reach the page
                 List<String> p = i.getData() == null ? Collections.<String>emptyList() : i.getData().getPathSegments();
                 String id = p.isEmpty() ? "" : p.get(0), day = p.size() < 2 ? "" : p.get(1);
+                if (i.getData() != null && "day".equals(i.getData().getAuthority())) return id.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") ? "day:" + id : "today";
                 return id.matches("[A-Za-z0-9_-]{1,80}") && day.matches("([0-9]{4}-[0-9]{2}-[0-9]{2})?") ? "task:" + id + "@" + day : "today";
             }
             case Intent.ACTION_SEND: {

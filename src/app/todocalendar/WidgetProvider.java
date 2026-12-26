@@ -28,6 +28,12 @@ public class WidgetProvider extends AppWidgetProvider {
     private static JSONObject stored(Context c) {
         try { return new JSONObject(ReminderReceiver.prefs(c).getString("widget", "{}")); } catch (Exception e) { return new JSONObject(); }
     }
+    /** The colour chosen in the app. */
+    static int accent(Context c) {
+        try { return android.graphics.Color.parseColor(stored(c).getString("color")); } catch (Exception e) { return VERMILION; }
+    }
+    private static final int VERMILION = 0xFFD63A22;                                 // widget_bg has this colour already
+    static void paint(Context c, RemoteViews v, int bg) { if (accent(c) != VERMILION) v.setInt(bg, "setColorFilter", accent(c)); }
     /** Just after midnight the widget shows the new day and the app icon its overdue count. */
     static void newDay(Context c) {
         String k = java.time.LocalDate.now().toString();
@@ -63,6 +69,7 @@ public class WidgetProvider extends AppWidgetProvider {
         } catch (Exception ignored) { }
         Countdown.refresh(c);
         updateAll(c);
+        MonthWidget.finished(c, occ);
     }
     private static JSONArray without(JSONArray a, String id, String occ) {
         JSONArray out = new JSONArray();
@@ -80,6 +87,7 @@ public class WidgetProvider extends AppWidgetProvider {
         JSONObject next = pin != null && pin.optLong("at") > now ? pin : Countdown.next(w.optJSONArray("up"));
 
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
+        paint(c, v, R.id.w_bg);
         v.setTextViewText(R.id.w_label, w.optString("label", "Next up"));
         if (next != null) {
             v.setTextViewText(R.id.w_title, next.optString("title"));

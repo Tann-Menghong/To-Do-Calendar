@@ -100,8 +100,10 @@ const N = {
 
   setReminders(list) { safe('setReminders', JSON.stringify(list)); },
   setCountdown(list) { safe('setCountdown', JSON.stringify(list)); },
-  pinWidget() { try { return !!(A && A.pinWidget()); } catch (e) { return false; } },
+  pinWidget(month) { return safe('pinWidget', !!month) === true; },
   setWidget(obj) { safe('setWidget', JSON.stringify(obj)); },
+  setMonths(obj) { safe('setMonths', JSON.stringify(obj)); },
+  hasMonths() { return safe('hasMonths') === true; },
   setBadge(n, text) { safe('setBadge', n | 0, text || ''); },
   vibrate(ms) { if (A) safe('vibrate', ms | 0); else if (navigator.vibrate) navigator.vibrate(ms); },
   status() { try { return JSON.parse(safe('status') || '{}'); } catch (e) { return {}; } },

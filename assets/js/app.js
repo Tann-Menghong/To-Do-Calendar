@@ -114,7 +114,23 @@ function doSyncNative(now) {
   const ac = ACCENTS[S.accent] || ACCENTS.vermilion;
   once('widget', { label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { id: h.t.id, occ: h.k, title: h.t.title, at: h.due, when: whenText(h) } : null,
     up: up.slice(0, 40), days, clear: t('eDay'), badge: !!S.badge, color: ac[0] }, N.setWidget);
+  once('months', monthData(today), N.setMonths);
   once('badge', [S.badge ? late : 0, t('overdueN', { n: late })], b => N.setBadge(b[0], b[1]));
+}
+
+/* For the month widget: last month to half a year ahead, so that it can leaf through them on its own. Counting the tasks of so many days
+   takes a moment, so that is done only while the widget is on the home screen. h and q have one digit for each day. */
+function monthData(today) {
+  const firsts = [L.addDays(today.slice(0, 8) + '01', -1).slice(0, 8) + '01'];
+  while (firsts.length < 8) firsts.push(L.addDays(L.monthEnd(firsts[firsts.length - 1]), 1));
+  const count = N.hasMonths(), map = count ? byDay(firsts[0], L.monthEnd(firsts[7])) : {};
+  const months = firsts.map(a => {
+    const z = L.monthEnd(a), ks = []; for (let k = a; k <= z; k = L.addDays(k, 1)) ks.push(k);
+    const n = done => ks.map(k => (map[k] || []).filter(i => i.done === done).length);
+    return Object.assign({ m: a.slice(0, 7), t: I.fMonth(L.pk(a)), s: moonMonths(a, z), h: ks.map(k => hol(k) ? 1 : 0).join(''), q: ks.map(k => (moon(k) || {}).holy || 0).join('') },
+      count ? { o: n(false), f: n(true) } : {});
+  });
+  return { ws: S.weekStart | 0, wd: I.fWeekdays(S.weekStart), nn: t('bkN', { n: '{n}' }), n1: t('bkN1'), nums: Array.from({ length: 31 }, (_, i) => String(I.num(i + 1))), months };
 }
 
 /* ---------- theme and text ---------- */
@@ -336,6 +352,7 @@ function together(items, evs, row, phone, finished) {
   return h + ev.map(phone).join('');
 }
 function openPhone(b) { const [id, s, e] = b.dataset.ph.split(':'); N.cal.open(id, +s, +e).catch(() => toast(t('phCalApp'))); }
+const moonMonths = (a, z) => [...new Set([a, L.addDays(a, 14), z].map(moon).filter(Boolean).map(r => LU.month(r.m, S.lang)))].join(' – ');
 const holyTag = k => { const r = moon(k); return r && r.holy ? `<span class="moontag">${esc(moonText(r))}</span>` : ''; };
 function dots(list, evs = []) {
   const open = list.filter(i => !i.done).sort((a, b) => b.t.prio - a.t.prio).slice(0, 3);
@@ -349,8 +366,8 @@ function renderCal() {
   const box = $('#calbody');
   if (mode === 'month') {
     const y = ui.month.getFullYear(), m = ui.month.getMonth();
-    const first = L.key(new Date(y, m, 1)), last = L.key(new Date(y, m + 1, 0)), lm = [first, L.addDays(first, 14), last].map(moon).filter(Boolean).map(r => LU.month(r.m, S.lang));
-    $('#mon').innerHTML = esc(I.fMonth(ui.month)) + (lm.length ? `<small>${esc([...new Set(lm)].join(' – '))}</small>` : '');
+    const first = L.key(new Date(y, m, 1)), last = L.key(new Date(y, m + 1, 0)), lm = moonMonths(first, last);
+    $('#mon').innerHTML = esc(I.fMonth(ui.month)) + (lm ? `<small>${esc(lm)}</small>` : '');
     const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7, map = byDay(first, last); calsWant(first, last);
     let h = '<div class="wk">' + I.fWeekdays(S.weekStart).map(d => `<span>${esc(d)}</span>`).join('') + '</div><div class="grid">' + '<span></span>'.repeat(lead);
     for (let d = 1; d <= L.dim(y, m); d++) {
@@ -1471,7 +1488,7 @@ function settingsPage(id, st, ai) {
       return card(t('theme'), `<div class="seg" role="radiogroup">${[['system', 'tSystem'], ['light', 'tLight'], ['dark', 'tDark']].map(([v, k]) => `<button data-thm="${v}" aria-pressed="${S.theme === v}">${esc(t(k))}</button>`).join('')}</div>`)
         + card(t('accent'), `<div class="sws">${Object.keys(ACCENTS).map(a => `<button data-accent="${a}" aria-pressed="${S.accent === a}" aria-label="${a}" style="background:${ACCENTS[a][0]}"></button>`).join('')}</div>`)
         + card(t('textSize'), `<div class="seg">${[[90, 'A−'], [100, 'A'], [115, 'A+'], [130, 'A++']].map(([v, l]) => `<button data-tsz="${v}" aria-pressed="${+S.size === v}">${l}</button>`).join('')}</div><p class="note sizeprev">${esc(t('sizePrev'))}</p>`)
-        + (N.isApp ? card(t('widgetT'), `<div class="acts"><button class="btn sm" data-act="widget">${esc(t('addWidget'))}</button></div><p class="note">${esc(t('widgetNote'))}</p>`) : '');
+        + (N.isApp ? card(t('widgetT'), `<div class="acts"><button class="btn sm" data-act="widget">+ ${esc(t('addWidget'))}</button><button class="btn sm" data-act="widgetm">+ ${esc(t('addMonthW'))}</button></div><p class="note">${esc(t('widgetNote'))}</p>`) : '');
     case 'lang':
       return card(t('language'), `<div class="seg">${[['en', 'English'], ['km', 'ខ្មែរ']].map(([v, l]) => `<button data-lng="${v}" aria-pressed="${S.lang === v}">${l}</button>`).join('')}</div>` + sw('khNum', t('khNum')))
         + card(t('cCal'), sel('weekStart', t('weekStart'), [[0, t('sunday')], [1, t('monday')]]) + sw('h24', t('h24'))
@@ -1672,7 +1689,7 @@ async function settingsAction(act) {
       }
       persist(); renderAll(); toast(t('importedT', { n: I.num(n) })); break;
     }
-    case 'widget': if (!N.pinWidget()) toast(t('widgetNo')); break;
+    case 'widget': case 'widgetm': if (!N.pinWidget(act === 'widgetm')) toast(t('widgetNo')); break;
     case 'trash': openTrash(); break;
     case 'pin': setPin(); break;
     case 'focus': openFocus(null); break;
@@ -2046,6 +2063,7 @@ window.onIntent = what => {
   else if (what === 'share') shareIn(N.takeShared());
   else if (what === 'stats') openStats();
   else if (what.startsWith('task:')) openFrom(what.slice(5));
+  else if (what.startsWith('day:') && L.validKey(what.slice(4))) { closeSheet(); if (S.calMode === 'year') S.calMode = 'month'; setPage('cal', what.slice(4)); }
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.theme === 'system') applyTheme(); });
 

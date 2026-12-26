@@ -5,4 +5,9 @@
     <string name="today">Today</string>
     <string name="ai">AI assistant</string>
     <string name="widget_desc">Countdown to your next task and today\'s tasks to tick off</string>
+    <string name="month_label">To-do Calendar: month</string>
+    <string name="month_desc">A month with your tasks, public holidays and Khmer holy days</string>
+    <string name="month_prev">Previous month</string>
+    <string name="month_next">Next month</string>
+    <string name="month_open">Open the app to show your tasks here</string>
 </resources>

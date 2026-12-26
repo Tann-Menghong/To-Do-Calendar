@@ -41,11 +41,11 @@ public class ReminderReceiver extends BroadcastReceiver {
             case REMIND: fire(c, i); break;
             case DONE: done(c, i); break;
             case SNOOZE: snooze(c, i, i.getIntExtra("min", 10)); break;
-            case ADVANCE: Countdown.refresh(c); WidgetProvider.updateAll(c); WidgetProvider.newDay(c); break;
+            case ADVANCE: Countdown.refresh(c); WidgetProvider.updateAll(c); MonthWidget.updateAll(c); WidgetProvider.newDay(c); break;
             case FOCUS: showFocus(c, i.getStringExtra("title"), i.getStringExtra("text")); break;
             default: // boot, app update, clock or time-zone change
                 arm(c);
-                Countdown.refresh(c); WidgetProvider.updateAll(c);
+                Countdown.refresh(c); WidgetProvider.updateAll(c); MonthWidget.updateAll(c);
         }
     }
 

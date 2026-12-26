@@ -5,4 +5,9 @@
     <string name="today">ថ្ងៃនេះ</string>
     <string name="ai">ជំនួយការ AI</string>
     <string name="widget_desc">រាប់ថយក្រោយទៅកិច្ចការបន្ទាប់ និងបញ្ជីថ្ងៃនេះ</string>
+    <string name="month_label">To-do Calendar៖ ខែ</string>
+    <string name="month_desc">ប្រតិទិនខែ មានកិច្ចការ ថ្ងៃឈប់សម្រាក និងថ្ងៃសីល</string>
+    <string name="month_prev">ខែមុន</string>
+    <string name="month_next">ខែបន្ទាប់</string>
+    <string name="month_open">បើកកម្មវិធី ដើម្បីបង្ហាញកិច្ចការនៅទីនេះ</string>
 </resources>

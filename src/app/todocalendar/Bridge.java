@@ -104,6 +104,9 @@ final class Bridge {
     @JavascriptInterface public void setReminders(String json) { ReminderReceiver.schedule(ctx, json); }
     @JavascriptInterface public void setCountdown(String json) { prefs().edit().putString("countdown", json).commit(); Countdown.refresh(ctx); }
     @JavascriptInterface public void setWidget(String json) { prefs().edit().putString("widget", json).commit(); WidgetProvider.updateAll(ctx); }
+    /** The months for the month widget. The page counts the tasks of half a year for it only when that widget is there. */
+    @JavascriptInterface public void setMonths(String json) { prefs().edit().putString("months", json).commit(); MonthWidget.updateAll(ctx); }
+    @JavascriptInterface public boolean hasMonths() { return MonthWidget.onHomeScreen(ctx); }
     @JavascriptInterface public void setBadge(int n, String text) { Countdown.badge(ctx, n, text); }
     @JavascriptInterface public void testReminder(String title, String text) { ReminderReceiver.test(ctx, title, text); }
     @JavascriptInterface public void focusAlarm(long at, String title, String text) { ReminderReceiver.focus(ctx, at, title, text); }
@@ -182,10 +185,10 @@ final class Bridge {
         a.runOnUiThread(() -> { try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { } });
     }
 
-    /** Asks the home screen to add the widget (Android shows its own "add" dialog). False if it cannot. */
-    @JavascriptInterface public boolean pinWidget() {
+    /** Asks the home screen to add one of the two widgets (Android shows its own "add" dialog). False if it cannot. */
+    @JavascriptInterface public boolean pinWidget(boolean month) {
         android.appwidget.AppWidgetManager m = android.appwidget.AppWidgetManager.getInstance(ctx);
-        try { return m.isRequestPinAppWidgetSupported() && m.requestPinAppWidget(new android.content.ComponentName(ctx, WidgetProvider.class), null, null); }
+        try { return m.isRequestPinAppWidgetSupported() && m.requestPinAppWidget(new android.content.ComponentName(ctx, month ? MonthWidget.class : WidgetProvider.class), null, null); }
         catch (Exception e) { return false; }
     }
 
