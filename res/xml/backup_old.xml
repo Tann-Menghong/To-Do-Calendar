@@ -2,4 +2,5 @@
 <!-- The same as backup.xml, for Android 11 and older. -->
 <full-backup-content>
     <exclude domain="file" path="models/" />
+    <exclude domain="sharedpref" path="device.xml" />
 </full-backup-content>

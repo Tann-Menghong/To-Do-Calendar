@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private String waiting;          // a request (new task, share...) that came before the page had loaded
     private final SparseArray<Result> results = new SparseArray<>();
     private int nextReq = 100;
+    private Runnable asked;          // goes on when the user has answered Android's question for a permission
     private static long lostAt;      // when the page last had to be loaded again
 
     @Override
@@ -165,6 +166,14 @@ public class MainActivity extends Activity {
         results.remove(req);
         if (r != null) r.done(code, code == RESULT_OK ? data : null);
         else super.onActivityResult(req, code, data);
+    }
+
+    void ask(String permission, Runnable then) {
+        runOnUiThread(() -> { asked = then; requestPermissions(new String[]{permission}, 2); });
+    }
+    @Override public void onRequestPermissionsResult(int req, String[] names, int[] granted) {
+        Runnable r = asked;
+        if (req == 2 && r != null) { asked = null; r.run(); }
     }
 
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on && pageReady) js("window.onAppFocus&&onAppFocus()"); }

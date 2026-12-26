@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google's backup and the move to a new phone (Android 12 and later). Without the AI model: with more than 25 MB, Google keeps nothing at all. -->
+<!-- Google's backup and the move to a new phone (Android 12 and later). Without the AI model: with more than 25 MB, Google keeps nothing at all.
+     Also without the file for this phone alone: what you earn, and which of the phone's calendars to show. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="models/" />
+        <exclude domain="sharedpref" path="device.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="models/" />
+        <exclude domain="sharedpref" path="device.xml" />
     </device-transfer>
 </data-extraction-rules>

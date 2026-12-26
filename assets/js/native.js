@@ -77,6 +77,9 @@ const N = {
       rev = j.rev; return j;
     } catch (e) { return null; }
   },
+  /* What you earn, in the phone's own file. Not on the PC, where the page is not on a phone. */
+  pay() { try { return JSON.parse(safe('pay') || '{}'); } catch (e) { return {}; } },
+  setPay(json) { return safe('setPay', json) === true; },
   /* Daily backups: names like 2026-12-23_45 (day_tasks), newest first. */
   backups() {
     if (A) { try { return JSON.parse(safe('backups') || '[]'); } catch (e) { return []; } }
@@ -123,6 +126,15 @@ const N = {
       i.onchange = () => { const f = i.files[0]; if (!f) return rej(new Error('cancelled')); f.text().then(text => res({ name: f.name, text }), rej); };
       i.click();
     });
+  },
+  /* The phone's own calendars: only read, and nothing of them is kept. */
+  cal: {
+    can() { return !!(A && typeof A.calInfo === 'function'); },
+    info() { try { return JSON.parse(safe('calInfo') || '{}'); } catch (e) { return {}; } },
+    show(id, on) { safe('calShow', id, !!on); },
+    ask() { return call('calAsk'); },
+    async read(from, to) { return JSON.parse(await call('calRead', [from, to])); },
+    open(id, from, to) { return call('calOpen', [id, from, to]); }
   },
   share(text) {
     if (A) return safe('share', text);

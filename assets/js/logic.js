@@ -809,6 +809,26 @@ function clashes(tasks, t, k, win = 30) {
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }
 
+/* ---------- events of the phone's own calendars: only shown, never stored ---------- */
+/* raw: [{ id, s, e, a: all day, f: takes no time, t, p: place, c: colour }] as PhoneCal.java gives them. All-day times are midnights in UTC.
+   Returns { day: [events] } for the days from..to: all-day events first, then by time. An event of several days is on each of them. */
+function phoneDays(raw, from, to) {
+  const out = {}, utc = ms => new Date(ms).toISOString().slice(0, 10);
+  for (const r of Array.isArray(raw) ? raw : []) {
+    if (!r || !(r.s > 0) || !(r.e >= r.s)) continue;
+    const day = r.a ? utc : ms => todayKey(ms), a = day(r.s), b = day(Math.max(r.s, r.e - 1));
+    for (let k = a < from ? from : a; k <= b && k <= to; k = addDays(k, 1)) (out[k] || (out[k] = [])).push(r);
+  }
+  for (const k of Object.keys(out)) out[k].sort((x, y) => (y.a ? 1 : 0) - (x.a ? 1 : 0) || x.s - y.s || x.e - y.e);
+  return out;
+}
+/* The first of those events that runs while task t does on day k. */
+function phoneClash(events, t, k, win = 30) {
+  if (!t.time) return null;
+  const s = hm(pk(k), t.time).getTime(), e = s + (t.est || win) * 60000;
+  return events.find(x => x.s < e && Math.max(x.e, x.s + 60000) > s) || null;
+}
+
 /* How many times in a row a repeating task was done, counting back from today
    (today only counts once it is done, so the streak is not "lost" in the morning). */
 function habitStreak(t, today, max = 400) {
@@ -916,17 +936,18 @@ function planLoad(tasks, k, now = Date.now()) {
 }
 /* Free time from now to the next fixed thing: a work time (start, break, leave) or a task with a time.
    null when nothing comes in the next 6 hours. */
-function freeTime(store, now = Date.now()) {
+function freeTime(store, now = Date.now(), phone = []) {
   const c = workMarks(store.settings, now, 1).map(m => ({ at: m.at, kind: m.kind }));
   for (const i of upcoming(store.tasks, now, 1)) if (i.t.time) c.push({ at: i.due, kind: 'task', title: i.t.title, id: i.t.id });
+  for (const e of phone) c.push({ at: e.s, kind: 'phone', title: e.t });
   c.sort((a, b) => a.at - b.at);
   const x = c.find(e => e.at - now >= 60000);
   if (!x || x.at - now > 6 * 3600000) return null;
   return Object.assign({ min: Math.floor((x.at - now) / 60000) }, x);
 }
 /* Open tasks worth doing right now, best first, each with the reasons for its place. */
-function whatNow(store, now = Date.now(), wholeDay = false) {       // wholeDay: rank for a day plan, whatever fits right now
-  const today = todayKey(now), soon = addDays(today, 7), free = wholeDay ? null : freeTime(store, now), out = [];
+function whatNow(store, now = Date.now(), wholeDay = false, phone = []) {       // wholeDay: rank for a day plan, whatever fits right now
+  const today = todayKey(now), soon = addDays(today, 7), free = wholeDay ? null : freeTime(store, now, phone), out = [];
   for (const t of store.tasks) {
     if (t.deleted || t.kind === 'event' || (!t.repeat && t.done)) continue;
     let k = t.date;
@@ -965,7 +986,7 @@ const isWorkList = (cats, id) => id === 'work' || /^(work|job|office|ការ�
 /* Fits those tasks into the free time of day k, most important first, each at the earliest place it fits.
    Tasks of the Work list go inside work hours and all others outside them, on days with work hours left.
    Returns { items: [{ t, at, time, min }], left: [tasks that did not fit] }. Nothing is changed. */
-function planDay(store, k, now = Date.now()) {
+function planDay(store, k, now = Date.now(), phone = []) {
   const s = store.settings, M = 60000, today = todayKey(now);
   let from = hm(pk(k), validTime(s.planFrom) && s.planFrom || '07:00').getTime(), to = hm(pk(k), validTime(s.planTo) && s.planTo || '21:30').getTime();
   if (k === today) from = Math.max(from, now);
@@ -974,6 +995,7 @@ function planDay(store, k, now = Date.now()) {
   const todo = planTasks(store.tasks, k, now).sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6) || b.prio - a.prio || byOrder(a, b));
   const work = s.work ? workPeriods(s, k).map(p => [p.rs, p.re]).filter(p => p[1] > from) : [];
   const busy = instances(store.tasks, k, k).filter(i => i.t.time && !i.done && i.t.kind !== 'event').map(i => [i.due, i.due + (i.t.est || PLAN_MIN) * M]);
+  for (const e of phone) busy.push([e.s, e.e]);
   if (work.length && travelMs(s)) busy.push([work[0][0] - travelMs(s), work[0][0]]);
   const items = [], left = [];
   for (const t of todo) {
@@ -1125,6 +1147,6 @@ const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, 
   completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
   FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks,
   single, nextAfter, forget, restore, toICS, pickSettings, joinSettings, planTasks, planDay, PLAN_MIN, lanes, links,
-  payOn, earned, nextPayday, habitStats, habits, parseLines, goBack };
+  payOn, earned, nextPayday, habitStats, habits, parseLines, goBack, phoneDays, phoneClash, monthEnd };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

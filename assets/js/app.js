@@ -28,10 +28,14 @@ const byId = id => store.tasks.find(x => x.id === id);
 const firstOfMonth = k => { const d = L.pk(k); d.setDate(1); return d; };
 
 /* ---------- storage ---------- */
-function persist() {
-  N.save(JSON.stringify(store));
-  syncNative();
+/* What you earn is kept apart from the tasks, in a file that Android's backup to your Google account leaves out: it stays on this phone. */
+const PAY = ['payType', 'payRate', 'payCur', 'payDay'];
+function save() {
+  const pay = JSON.stringify(Object.fromEntries(PAY.map(k => [k, S[k]])));
+  if (sent.pay !== pay && N.setPay(pay)) sent.pay = pay;
+  N.save(JSON.stringify(sent.pay === pay ? Object.assign({}, store, { settings: Object.assign({}, S, { payType: '', payRate: 0, payDay: 0 }) }) : store));
 }
+function persist() { save(); syncNative(); }
 function applyInbox() {
   const box = N.takeInbox(); let n = 0;
   for (const a of box) {
@@ -287,11 +291,57 @@ const moon = k => (S.lunar && LU.get(k)) || null;
 const MOONS = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
 const moonText = (r, year) => !r ? '' : [MOONS[Math.round((r.up ? r.d : r.d + 15) * 8 / 30) % 8] + (r.holy ? ' ' + t('holyDay') + ' ·' : ''),
   t(r.up ? 'moonUp' : 'moonDown', { d: r.d, m: LU.month(r.m, S.lang) }), year ? '· ' + t('beY', { y: r.be }) : ''].join(' ').trim();
+/* ---------- events of the phone's own calendars (Android, when switched on) ---------- */
+/* Only in memory: they are never saved, synced, backed up or given to the AI. A month is asked for when it is first shown, and again each time
+   the app comes back to the screen; until the answer is there, the old one stays. */
+const cals = { on: false, raw: {}, days: {}, asked: new Set(), timer: 0 };
+function calsReset() {
+  cals.on = N.cal.can() && !!N.cal.info().on; cals.asked.clear();
+  if (!cals.on) { cals.raw = {}; cals.days = {}; }
+}
+function calsWant(from, to = from) {
+  if (!cals.on || !L.validKey(from)) return;
+  for (let a = from.slice(0, 8) + '01'; a <= to; a = L.addDays(L.monthEnd(a), 1)) {
+    const m = a.slice(0, 7), z = L.monthEnd(a); if (cals.asked.has(m)) continue;
+    cals.asked.add(m);
+    N.cal.read(L.pk(a).getTime() - 86400000, L.pk(z).getTime() + 172800000).then(raw => {
+      const s = JSON.stringify(raw); if (!cals.on || cals.raw[m] === s) return;
+      cals.raw[m] = s; for (const k of Object.keys(cals.days)) if (k.startsWith(m)) delete cals.days[k];
+      Object.assign(cals.days, L.phoneDays(raw, a, z)); calsDraw();
+    }, () => {});
+  }
+}
+function calsDraw() { clearTimeout(cals.timer); cals.timer = setTimeout(() => { if (G.mode) calsDraw(); else renderAll(); }, 40); }
+/* Those of day k, without the ones that are tasks here too (exported to Google Calendar, for example). own: the tasks of that day. */
+function phoneOn(k, own) {
+  const all = cals.on && cals.days[k]; if (!all) return [];
+  const list = own || L.instances(store.tasks, k, k), name = s => s.trim().toLowerCase();
+  return all.filter(e => !list.some(i => name(i.t.title) === name(e.t) && (e.a ? !i.t.time : !!i.t.time && i.due === e.s)));
+}
+/* The ones that take up time from day k to the next, for "What now?", Plan my day and "clashes with". */
+function phoneBusy(k) { calsWant(k, L.addDays(k, 1)); return cals.on ? [...new Set([k, L.addDays(k, 1)].flatMap(d => phoneOn(d)).filter(e => !e.a && !e.f))].sort((a, b) => a.s - b.s) : []; }
+const phName = e => e.t.trim() || t('phNoName');
+const phC = e => '--c:' + (/^#[0-9a-f]{6}$/.test(e.c) ? e.c : 'var(--mute)'), phAt = (e, css = '') => `data-ph="${esc(e.id)}:${+e.s}:${+e.e}" style="${css}${phC(e)}"`;
+/* "09:00 – 10:00" on day k, or only "09:00". Of an event over several days: "22:00 →", "All day", "→ 06:00". */
+function phTime(e, k, short) {
+  const a = L.pk(k).getTime(), b = L.pk(L.addDays(k, 1)).getTime(), s = e.s >= a, z = e.e <= b;
+  return e.a || (!s && !z) ? t('allDay') : s && z ? clock(e.s) + (e.e > e.s && !short ? ' – ' + clock(e.e) : '') : s ? clock(e.s) + ' →' : '→ ' + clock(e.e);
+}
+const phRow = (e, k) => `<li class="phr"><button ${phAt(e)}><em class="num">${esc(phTime(e, k))}</em><span>${esc(phName(e))}${e.p ? `<small>${esc(e.p)}</small>` : ''}</span></button></li>`;
+const phChip = (e, k) => `<span class="chip ph" role="button" tabindex="0" ${phAt(e)}><i></i><span>${esc((e.a ? '' : phTime(e, k, true) + ' ') + phName(e))}</span></span>`;
+/* The day's tasks and those events together, in the order of time. finished: the finished tasks are at the end of the list. */
+function together(items, evs, row, phone, finished) {
+  const ev = evs.slice(); let h = '';
+  for (const i of items) { while (ev.length && (ev[0].a || ev[0].s < i.due || (finished && i.done))) h += phone(ev.shift()); h += row(i); }
+  return h + ev.map(phone).join('');
+}
+function openPhone(b) { const [id, s, e] = b.dataset.ph.split(':'); N.cal.open(id, +s, +e).catch(() => toast(t('phCalApp'))); }
 const holyTag = k => { const r = moon(k); return r && r.holy ? `<span class="moontag">${esc(moonText(r))}</span>` : ''; };
-function dots(list) {
+function dots(list, evs = []) {
   const open = list.filter(i => !i.done).sort((a, b) => b.t.prio - a.t.prio).slice(0, 3);
   const done = list.filter(i => i.done).slice(0, 3 - open.length);
-  return open.map(i => { const c = catOf(i.t.cat); return `<u class="p${i.t.prio}"${c && i.t.prio === 1 ? ` style="background:${esc(c.color)}"` : ''}></u>`; }).join('') + '<u class="d"></u>'.repeat(done.length);
+  return open.map(i => { const c = catOf(i.t.cat); return `<u class="p${i.t.prio}"${c && i.t.prio === 1 ? ` style="background:${esc(c.color)}"` : ''}></u>`; }).join('') + '<u class="d"></u>'.repeat(done.length) +
+    evs.slice(0, Math.max(1, 3 - open.length - done.length)).map(e => `<u class="ph" style="${phC(e)}"></u>`).join('');
 }
 function renderCal() {
   const mode = S.calMode || 'month', today = L.todayKey();
@@ -301,37 +351,38 @@ function renderCal() {
     const y = ui.month.getFullYear(), m = ui.month.getMonth();
     const first = L.key(new Date(y, m, 1)), last = L.key(new Date(y, m + 1, 0)), lm = [first, L.addDays(first, 14), last].map(moon).filter(Boolean).map(r => LU.month(r.m, S.lang));
     $('#mon').innerHTML = esc(I.fMonth(ui.month)) + (lm.length ? `<small>${esc([...new Set(lm)].join(' – '))}</small>` : '');
-    const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7, map = byDay(first, last);
+    const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7, map = byDay(first, last); calsWant(first, last);
     let h = '<div class="wk">' + I.fWeekdays(S.weekStart).map(d => `<span>${esc(d)}</span>`).join('') + '</div><div class="grid">' + '<span></span>'.repeat(lead);
     for (let d = 1; d <= L.dim(y, m); d++) {
-      const k = L.key(new Date(y, m, d)), list = map[k] || [], hn = hol(k), mo = moon(k);
+      const k = L.key(new Date(y, m, d)), list = map[k] || [], hn = hol(k), mo = moon(k), ph = phoneOn(k, list);
       const tasks = list.filter(i => i.t.kind !== 'event'), deg = tasks.length ? Math.round(360 * tasks.filter(i => i.done).length / tasks.length) : 0;
-      const lab = I.fDate(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? `, ${list.length}` : '') + (hn ? ', ' + hn : '') + (mo && mo.holy ? ', ' + t('holyDay') : '');
-      h += `<button class="day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}${mo && mo.holy ? ' mo' + mo.holy : ''}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b${deg ? ` class="pr" style="--p:${deg}deg"` : ''}>${I.num(d)}</b><i>${dots(list)}</i></button>`;
+      const lab = I.fDate(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? `, ${list.length}` : '') + (ph.length ? ', ' + t('phN', { n: ph.length }) : '') + (hn ? ', ' + hn : '') + (mo && mo.holy ? ', ' + t('holyDay') : '');
+      h += `<button class="day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}${mo && mo.holy ? ' mo' + mo.holy : ''}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b${deg ? ` class="pr" style="--p:${deg}deg"` : ''}>${I.num(d)}</b><i>${dots(list, ph)}</i></button>`;
     }
     box.innerHTML = h + '</div>';
   } else if (mode === 'week') {
-    const a = weekStartOf(ui.sel), b = L.addDays(a, 6), map = byDay(a, b);
+    const a = weekStartOf(ui.sel), b = L.addDays(a, 6), map = byDay(a, b); calsWant(a, b);
     $('#mon').textContent = I.fDate(a, { month: 'short', day: 'numeric' }) + ' – ' + I.fDate(b, { month: 'short', day: 'numeric', year: 'numeric' });
     let h = '';
     for (let i = 0; i < 7; i++) {
       const k = L.addDays(a, i), list = (map[k] || []).sort((x, y) => x.due - y.due), hn = hol(k);
       h += `<div class="wrow${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}" data-k="${k}" data-drop role="button" tabindex="0">
         <div class="wd"><small>${esc(I.fDate(k, { weekday: 'short' }))}</small><b>${I.num(L.pk(k).getDate())}</b></div>
-        <div class="wl">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${list.map(i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc((i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title)}</span></span>`).join('')}</div></div>`;
+        <div class="wl">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${together(list, phoneOn(k, list), i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc((i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title)}</span></span>`, e => phChip(e, k))}</div></div>`;
     }
     box.innerHTML = h;
   } else if (mode === 'day') {
     dayView(box);
   } else if (mode === 'agenda') {
-    const a = ui.sel, b = L.addDays(a, 30), map = byDay(a, b);
+    const a = ui.sel, b = L.addDays(a, 30), map = byDay(a, b); calsWant(a, b);
     $('#mon').textContent = I.fDate(a, { month: 'short', day: 'numeric' }) + ' – ' + I.fDate(b, { month: 'short', day: 'numeric' });
     let h = '';
     for (let i = 0; i <= 30; i++) {
-      const k = L.addDays(a, i), list = (map[k] || []).sort((x, y) => x.due - y.due), hn = hol(k);
-      if (!list.length && !hn) continue;
+      const k = L.addDays(a, i), list = (map[k] || []).sort((x, y) => x.due - y.due), hn = hol(k), ph = phoneOn(k, list);
+      if (!list.length && !hn && !ph.length) continue;
       h += `<h3>${esc(I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' }))}${hn ? `<small>${esc(hn)}</small>` : ''}${holyTag(k)}</h3>` +
-        list.map(i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><em>${esc(I.fTime(i.t.time))}</em><span${i.done ? ' style="text-decoration:line-through;opacity:.6"' : ''}>${esc(i.t.title)}</span></button>`).join('');
+        together(list, ph, i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><em>${esc(I.fTime(i.t.time))}</em><span${i.done ? ' style="text-decoration:line-through;opacity:.6"' : ''}>${esc(i.t.title)}</span></button>`,
+          e => `<button class="ph" ${phAt(e)}><em>${esc(phTime(e, k, true))}</em><span>${esc(phName(e))}</span></button>`);
     }
     box.innerHTML = `<div class="ag">${h || `<p class="note">${esc(t('eUp'))}</p>`}</div>`;
   } else {
@@ -353,19 +404,24 @@ function renderCal() {
 /* One day on a time line: work hours shaded, tasks as tall as the time they need, a line for now. */
 const PX = 56;
 function dayView(box) {
-  const k = ui.sel, H1 = 3600000, base = L.pk(k).getTime(), now = Date.now(), all = L.instances(store.tasks, k, k).sort((a, b) => a.due - b.due);
+  const k = ui.sel, H1 = 3600000, base = L.pk(k).getTime(), end = L.pk(L.addDays(k, 1)).getTime(), now = Date.now(), all = L.instances(store.tasks, k, k).sort((a, b) => a.due - b.due);
   const timed = all.filter(i => i.t.time).map(i => ({ i, s: i.due, e: i.due + Math.max(i.t.est || 30, 30) * 60000 })), work = S.work ? L.workPeriods(S, k) : [];
+  calsWant(k); const phone = phoneOn(k, all), whole = e => e.a || (e.s <= base && e.e >= end);
+  for (const e of phone) if (!whole(e)) timed.push({ p: e, s: Math.max(e.s, base), e: Math.min(end, Math.max(e.e, e.s + 1800000)) });
+  timed.sort((x, y) => x.s - y.s);
   $('#mon').textContent = I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' });
   const hr = ms => (ms - base) / H1;
   let a = 7, b = 21; for (const x of [...timed.map(x => [x.s, x.e]), ...work.map(p => [p.rs, p.re])]) { a = Math.min(a, Math.floor(hr(x[0]))); b = Math.max(b, Math.ceil(hr(x[1]))); }
   a = Math.max(0, a); b = Math.min(24, b);
   const y = ms => Math.round((Math.min(b, Math.max(a, hr(ms))) - a) * PX), hn = hol(k), loose = all.filter(i => !i.t.time);
-  let h = `<div class="tlt">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${loose.map(i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc(i.t.title)}</span></span>`).join('')}</div>`;
+  let h = `<div class="tlt">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${phone.filter(whole).map(e => phChip(e, k)).join('')}${loose.map(i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc(i.t.title)}</span></span>`).join('')}</div>`;
   if (k >= L.todayKey() && L.planTasks(store.tasks, k).length) h += `<button class="btn sm planb" data-plan="${k}">🗓 ${esc(t('planDay'))}</button>`;
   h += `<div class="tline" data-a="${a}" style="height:${(b - a) * PX}px">`;
   for (let i = a; i < b; i++) h += `<div class="tlh" style="top:${(i - a) * PX}px"><small class="num">${esc(hh(i))}</small></div>`;
   h += work.map(p => `<div class="tlw" style="top:${y(p.rs)}px;height:${y(p.re) - y(p.rs)}px"><small>💼</small></div>`).join('');
-  h += L.lanes(timed).map(x => { const c = catOf(x.i.t.cat), top = y(x.s); return `<button class="tlb${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="top:${top}px;height:${Math.max(26, y(x.e) - top - 2)}px;left:calc(3.9rem + (100% - 3.9rem) * ${x.lane / x.of});width:calc((100% - 3.9rem) / ${x.of} - 3px);--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(I.fTime(x.i.t.time))}</small></button>`; }).join('');
+  h += L.lanes(timed).map(x => { const top = y(x.s), at = `top:${top}px;height:${Math.max(26, y(x.e) - top - 2)}px;left:calc(3.9rem + (100% - 3.9rem) * ${x.lane / x.of});width:calc((100% - 3.9rem) / ${x.of} - 3px);`;
+    if (x.p) return `<button class="tlb ph" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(phTime(x.p, k))}</small></button>`;
+    const c = catOf(x.i.t.cat); return `<button class="tlb${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(I.fTime(x.i.t.time))}</small></button>`; }).join('');
   if (k === L.todayKey(now)) h += `<div class="tln" id="tl-now" data-base="${base}" style="top:${y(now)}px"${hr(now) < a || hr(now) > b ? ' hidden' : ''}></div>`;
   box.innerHTML = h + `</div><p class="hint tlhint">${esc(t('tlHint'))}</p>`;
 }
@@ -467,6 +523,8 @@ function oldHtml(now) {
 }
 function renderList() {
   const now = Date.now(); let items = listItems(now), fin = [];
+  if (ui.view === 'day') calsWant(ui.sel);
+  const ph = ui.view === 'day' && !ui.select ? phoneOn(ui.sel, items) : [];
   if (plain()) { fin = items.filter(i => i.done).sort((a, b) => (b.t.doneAt || 0) - (a.t.doneAt || 0)); items = items.filter(i => !i.done); }
   $$('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === ui.view));
   const lateN = L.lateList(store.tasks, now).length;
@@ -485,7 +543,8 @@ function renderList() {
   $('#selb').setAttribute('aria-pressed', ui.select);
   const empty = query() ? 'noMatch' : ui.page === 'today' ? 'eToday' : onTasks() && ui.cat === STAR ? 'eStar' : plain() && fin.length ? 'eAllDone' : ui.view === 'all' && ui.cat ? 'eList' : EMPTY[ui.view];
   const only = !items.length && fin.length && query(), finT = esc(t('completedN', { n: I.num(fin.length) }));     // a search that finds only finished tasks shows them at once
-  $('#list').innerHTML = oldHtml(now) + (items.length ? rowsHtml(items, now) : only ? '' : `<li class="empty">${esc(t(empty))}</li>`) +
+  $('#list').innerHTML = oldHtml(now) + (ph.length && !(items.length && S.sort === 'time') ? ph.map(e => phRow(e, ui.sel)).join('') : '') +
+    (items.length ? ph.length && S.sort === 'time' ? together(items, ph, i => rowHtml(i, now), e => phRow(e, ui.sel), true) : rowsHtml(items, now) : only ? '' : `<li class="empty">${esc(t(empty))}</li>`) +
     (fin.length ? (only ? `<li class="gh none">${finT}</li>` : `<li class="fin"><button data-fin aria-expanded="${!!ui.fin}">${finT}<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></li>`) + (ui.fin || only ? fin.slice(0, 100).map(i => rowHtml(i, now)).join('') : '') : '');
   renderTips(now);
   renderBulk();
@@ -618,7 +677,7 @@ function quickPreview() {
   if (!v) { $('#qa-prev').innerHTML = ''; return; }
   const r = quickParse(), bits = [];
   if (r.star) bits.push('★');
-  if (r.date) bits.push(I.fDate(r.date)); else if (plain()) bits.push(t('noDate'));
+  if (r.date) { bits.push(I.fDate(r.date)); calsWant(r.date); } else if (plain()) bits.push(t('noDate'));
   if (r.time) bits.push(I.fTime(r.time));
   if (r.repeat) bits.push(I.repeatLabel(r.repeat, true));
   if (r.est) bits.push('⏱ ' + estText(r.est));
@@ -636,8 +695,8 @@ function guesses(r) {
   return { cat: r.cat || r.catName ? '' : L.guessCat(store.tasks, r.title, store.cats), prio: r.prio == null ? L.guessPrio(r.title) : null };
 }
 function clashNote(x, k) {
-  const c = L.clashes(store.tasks, x, k);
-  return c.length ? ' · ' + t('clash', { x: c[0].title, time: I.fTime(c[0].time) }) : '';
+  const c = L.clashes(store.tasks, x, k)[0], p = c || !k ? null : L.phoneClash(phoneBusy(k), x, k);
+  return c || p ? ' · ' + t('clash', { x: c ? c.title : phName(p), time: c ? I.fTime(c.time) : clock(p.s) }) : '';
 }
 /* Date for a new task: the open day, no date in a list, else today. */
 const newDate = () => ui.view === 'day' ? ui.sel : plain() ? '' : L.todayKey();
@@ -798,7 +857,7 @@ function quickDates() {
   return [[td, 'today'], [L.addDays(td, 1), 'tomorrowW'], [L.addDays(td, ((8 - wd) % 7) || 7), 'nextMon'], ['', 'noDate']];
 }
 function dateUi() {
-  const v = $('#e-date').value, ev = ui.draft.kind === 'event', seen = new Set();
+  const v = $('#e-date').value, ev = ui.draft.kind === 'event', seen = new Set(); calsWant(v);
   $('#e-dq').innerHTML = quickDates().filter(([k]) => !(ev && !k) && !seen.has(k) && seen.add(k)).map(([k, l]) => `<button type="button" data-dq="${k}" aria-pressed="${v === k}">${esc(t(l))}</button>`).join('');
   $('#e-undated').hidden = !!v || ev; nthUi();
 }
@@ -1036,8 +1095,8 @@ function dropList(id) {
 /* ---------- what now? ---------- */
 const FREE = { go: 'wmGo', start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
 function openNow() {
-  const now = Date.now(), r = L.whatNow(store, now), f = r.free, n = r.list.length, x = n ? r.list[ui.now % n] : null;
-  const free = f ? t('freeFor', { t: estText(f.min), x: f.kind === 'task' ? f.title : t(FREE[f.kind]) }) + ' · ' + clock(f.at) : t('freeOpen');
+  const now = Date.now(), r = L.whatNow(store, now, false, phoneBusy(L.todayKey(now))), f = r.free, n = r.list.length, x = n ? r.list[ui.now % n] : null;
+  const free = f ? t('freeFor', { t: estText(f.min), x: FREE[f.kind] ? t(FREE[f.kind]) : f.title.trim() || t('phNoName') }) + ' · ' + clock(f.at) : t('freeOpen');
   const why = w => w === 'long' ? t('yLong', { t: estText(x.i.t.est) }) : w === 'fits' ? t('yFits', { t: estText(x.i.t.est) }) : t({ late: 'yLate', soon: 'ySoon', today: 'yToday', high: 'pHigh', star: 'starred', quick: 'yQuick' }[w]);
   $('#p-now').innerHTML = `<div class="ph"><h2>${esc(t('whatNow'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     <p class="note">${esc(free)}</p>` + (x ? `<div class="pick1" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}"><b>${esc(x.i.t.title)}</b><small>${esc([x.i.k ? I.fDate(x.i.k) + (x.i.t.time ? ' · ' + I.fTime(x.i.t.time) : '') : t('noDate'), catName(catOf(x.i.t.cat))].filter(Boolean).join(' · '))}</small>
@@ -1058,7 +1117,7 @@ $('#p-now').addEventListener('click', e => {
 /* ---------- plan my day ---------- */
 function openPlan(k) {
   const now = Date.now(), today = L.todayKey(now), tm = L.addDays(today, 1); ui.plan = k; ui.planOff = ui.planOff && ui.planOff.k === k ? ui.planOff : { k, ids: new Set() };
-  const r = L.planDay(store, k, now), off = ui.planOff.ids, on = r.items.filter(x => !off.has(x.t.id)).length;
+  const r = L.planDay(store, k, now, phoneBusy(k)), off = ui.planOff.ids, on = r.items.filter(x => !off.has(x.t.id)).length;
   const row = x => `<label class="prop"><input type="checkbox" data-pt="${esc(x.t.id)}" ${off.has(x.t.id) ? '' : 'checked'}><div><b>${esc(x.t.title)}</b><small class="num">${esc(clock(x.at) + ' – ' + clock(x.at + x.min * 60000) + ' · ' + estText(x.min) + (x.t.est ? '' : ' ' + t('estGuess')))}</small></div></label>`;
   $('#p-plan').innerHTML = `<div class="ph"><h2>${esc(t('planDay'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
     <div class="seg">${[...new Set([today, tm, k])].map(d => `<button data-pd="${d}" aria-pressed="${d === k}">${esc(d === today ? t('today') : d === tm ? t('tomorrowW') : I.fDate(d))}</button>`).join('')}</div>
@@ -1098,7 +1157,7 @@ const G = { el: null, x: 0, y: 0, mode: null, timer: 0, item: null, drop: null, 
 function gStart(e) {
   if (e.button > 0 || ui.select) return;
   const row = e.target.closest('#list .row, #calbody .chip, #calbody .day, #calbody .tlb');
-  if (!row) return;
+  if (!row || row.classList.contains('ph')) return;
   G.el = row; G.x = e.clientX; G.y = e.clientY; G.mode = null; G.kind = row.classList.contains('day') ? 'day' : 'task';
   clearTimeout(G.timer);
   G.timer = setTimeout(() => {
@@ -1416,7 +1475,7 @@ function settingsPage(id, st, ai) {
     case 'lang':
       return card(t('language'), `<div class="seg">${[['en', 'English'], ['km', 'ខ្មែរ']].map(([v, l]) => `<button data-lng="${v}" aria-pressed="${S.lang === v}">${l}</button>`).join('')}</div>` + sw('khNum', t('khNum')))
         + card(t('cCal'), sel('weekStart', t('weekStart'), [[0, t('sunday')], [1, t('monday')]]) + sw('h24', t('h24'))
-          + sw('holidays', t('holidays')) + `<p class="note">${esc(t('holNote'))}</p>` + sw('lunar', t('lunar')) + `<p class="note">${esc(t('lunarNote'))}</p>`);
+          + sw('holidays', t('holidays')) + `<p class="note">${esc(t('holNote'))}</p>` + sw('lunar', t('lunar')) + `<p class="note">${esc(t('lunarNote'))}</p>`) + phoneCard();
     case 'smart':
       return card('', sw('tips', t('smartTips')) + sw('smartGuess', t('smartGuess')) + `<p class="note">${esc(t('smartNote'))}</p>`);
     case 'cats':
@@ -1483,6 +1542,18 @@ async function loadPcModels() {
   }
   const out = $('#s-ping'); if (out && p.ok) out.textContent = t('connOk', { n: p.info.name || 'PC' });
 }
+function phoneCard() {
+  if (!N.cal.can()) return '';
+  const c = N.cal.info(), row = x => `<label class="sw"><i class="cdot" style="background:${/^#[0-9a-f]{6}$/.test(x.color) ? x.color : 'var(--mute)'}"></i><span>${esc(x.name)}</span><input type="checkbox" data-cal="${esc(x.id)}" ${x.on ? 'checked' : ''}></label>`;
+  return card(t('phCalT'), `<label class="sw"><span>${esc(t('phCal'))}</span><input type="checkbox" id="s-cal" ${c.on ? 'checked' : ''}></label>`
+    + (c.on ? c.list.map(row).join('') || `<p class="note">${esc(t('phCalNone'))}</p>` : ui.calNo ? `<p class="note">${esc(t('phCalNo'))}</p><div class="acts"><button class="btn sm" data-open="appinfo">${esc(t('appInfo'))}</button></div>` : '')
+    + `<p class="note">${esc(t('phCalNote'))}</p>`);
+}
+/* Android asks the user the first time. */
+async function phoneSwitch(on) {
+  if (on) ui.calNo = await N.cal.ask().then(() => false, () => true);
+  N.cal.show('', on && !ui.calNo); calsReset(); renderAll(); renderSettings();
+}
 function nextHolNote() {
   if (S.workHol === false) return '';
   const today = L.todayKey();
@@ -1499,6 +1570,8 @@ $('#p-set').addEventListener('change', e => {
   if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
   if (el.dataset.cc) { const c = catOf(el.dataset.cc); if (c) { c.color = el.value; c.up = Date.now(); persist(); renderList(); } return; }
   if (el.dataset.cn) { const c = catOf(el.dataset.cn); if (c && el.value.trim()) { if (S.lang === 'km') c.km = el.value.trim(); else c.name = el.value.trim(); c.up = Date.now(); persist(); renderList(); } return; }
+  if (el.id === 's-cal') { el.disabled = true; phoneSwitch(el.checked); return; }
+  if (el.dataset.cal) { N.cal.show(el.dataset.cal, el.checked); calsReset(); renderAll(); return; }
   if (el.id === 's-woff') {
     const k = el.value, today = L.todayKey();
     if (L.validKey(k) && k >= today) { S.workOff = L.pruneDays([...(S.workOff || []), k], today); S.workOn = (S.workOn || []).filter(x => x !== k); persist(); renderSettings(); renderHero(Date.now()); toast(t('wOffAdded', { d: I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }) })); }
@@ -1645,7 +1718,7 @@ async function checkUpdate(manual) {
   const out = $('#s-upd');
   try {
     const r = await N.checkUpdate(REPO);
-    S.lastUpdateCheck = Date.now(); N.save(JSON.stringify(store));
+    S.lastUpdateCheck = Date.now(); save();
     if (newer(r.tag, VERSION)) {
       const v = String(r.tag).replace(/^v/, ''), go = $('#upd-go');
       $('#upd-t').textContent = t('updAvail', { v }); $('#upd').hidden = false;
@@ -1796,6 +1869,7 @@ $('#list').addEventListener('click', e => {
   if (e.target.closest('[data-fin]')) { ui.fin = !ui.fin; renderList(); return; }
   if (e.target.closest('[data-old]')) { ui.cat = ''; ui.view = 'late'; setPage('tasks'); return; }
   const mv = e.target.closest('[data-tip]'); if (mv) { tipAction(mv); return; }
+  const pe = e.target.closest('[data-ph]'); if (pe) { openPhone(pe); return; }
   const li = e.target.closest('li[data-id]'); if (!li) return;
   const x = byId(li.dataset.id); if (!x) return;
   const i = mk(x, li.dataset.k);
@@ -1845,6 +1919,7 @@ $('#w-nohint').addEventListener('click', () => { S.workHint = 1; persist(); rend
 $('#calbody').addEventListener('click', e => {
   if (suppressed()) return;
   const pb = e.target.closest('[data-plan]'); if (pb) return openPlan(pb.dataset.plan);
+  const pe = e.target.closest('[data-ph]'); if (pe) return openPhone(pe);
   const tl = e.target.closest('.tline');
   if (tl && !e.target.closest('.tlb')) {          // an empty place on the time line: a new task at that half hour
     const m = Math.max(0, Math.min(1410, Math.floor((+tl.dataset.a + (e.clientY - tl.getBoundingClientRect().top) / PX) * 2) * 30));
@@ -1954,7 +2029,7 @@ window.onAppResume = () => {
   delete sent.rem;                    // exact alarms may have been allowed meanwhile: hand the reminders over again (only changes cost time)
   applyInbox();
   if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
-  ui.heroKey = null; renderAll(); syncNative();
+  calsReset(); ui.heroKey = null; renderAll(); syncNative();
   // back from "Install unknown apps": carry on with the update by itself
   if (ui.updWait && N.canInstallNow()) { const w = ui.updWait; ui.updWait = null; installUpdate(w.r, w.v); }
 };
@@ -1998,13 +2073,14 @@ if ('IntersectionObserver' in window) {
 /* ---------- boot ---------- */
 (async () => {
   store = L.migrate(await N.load()); S = store.settings;
+  if (!S.payType) Object.assign(S, N.pay());
   L.purge(store);
   ui.month = firstOfMonth(ui.sel);
   applyTheme(); applyText();
   autoBackup();
   applyInbox();
   window.AI.bind();
-  setPage('today');
+  calsReset(); setPage('today');
   persist();
   if (S.lock && S.pinHash) showLock('unlock');
   else if (!S.onboarded) showOnboarding();

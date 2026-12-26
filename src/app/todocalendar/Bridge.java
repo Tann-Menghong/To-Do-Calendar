@@ -93,6 +93,10 @@ final class Bridge {
         else if (draft().contains("form")) draft().edit().remove("form").commit();
     }
     @JavascriptInterface public String takeDraft() { String s = draft().getString("form", ""); keepDraft(""); return s; }
+    /* What the user earns: in the file for this phone alone, which Android's backup leaves out. */
+    private SharedPreferences device() { return ctx.getSharedPreferences("device", Context.MODE_PRIVATE); }
+    @JavascriptInterface public String pay() { return device().getString("pay", ""); }
+    @JavascriptInterface public boolean setPay(String json) { return device().edit().putString("pay", json).commit(); }
     @JavascriptInterface public String takeInbox() { return ReminderReceiver.takeInbox(ctx); }
     @JavascriptInterface public String takeShared() { return MainActivity.takeShared(); }
 
@@ -232,6 +236,17 @@ final class Bridge {
             if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
         } catch (Exception ignored) { }
         return -1;
+    }
+
+    /* ---------- the phone's own calendars, only to read ---------- */
+    @JavascriptInterface public String calInfo() { try { return PhoneCal.info(ctx).toString(); } catch (Exception e) { return "{}"; } }
+    @JavascriptInterface public void calShow(String id, boolean on) { PhoneCal.show(ctx, id, on); }
+    @JavascriptInterface public void calAsk(int id) { a.ask(Manifest.permission.READ_CALENDAR, () -> cb(id, PhoneCal.allowed(ctx), "denied")); }
+    @JavascriptInterface public void calRead(int id, long from, long to) {
+        io.execute(() -> { try { cb(id, true, PhoneCal.read(ctx, from, to).toString()); } catch (Exception e) { cb(id, false, String.valueOf(e.getMessage())); } });
+    }
+    @JavascriptInterface public void calOpen(int id, String event, long from, long to) {
+        a.runOnUiThread(() -> { try { a.startActivity(PhoneCal.open(event, from, to)); cb(id, true, "ok"); } catch (Exception e) { cb(id, false, "unavailable"); } });
     }
 
     /* ---------- voice ---------- */
