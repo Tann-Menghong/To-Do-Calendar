@@ -94,6 +94,13 @@ function nextAfter(r, from) {
   }
   return addDays(from, n);
 }
+/* The day a monthly or yearly repeat falls on in month m: the day of the start (d), the 1st to 4th or last (-1) weekday
+   (nth and dow), or without a weekday the last day. */
+function monthDay(r, y, m, d) {
+  const len = dim(y, m), nth = r.nth | 0; if (!nth) return Math.min(d, len);
+  if (r.dow == null) return nth < 0 ? len : Math.min(nth, len);
+  return nth < 0 ? len - (new Date(y, m, len).getDay() - r.dow + 7) % 7 : 1 + (r.dow - new Date(y, m, 1).getDay() + 7) % 7 + 7 * (nth - 1);
+}
 function occursOn(t, k) {
   if (!t.date || k < t.date) return false;
   const r = t.repeat;
@@ -112,12 +119,13 @@ function occursOn(t, k) {
     case 'month': {
       const months = (d.getFullYear() - s.getFullYear()) * 12 + d.getMonth() - s.getMonth();
       if (months % n) return false;
-      return d.getDate() === Math.min(s.getDate(), dim(d.getFullYear(), d.getMonth()));
+      return d.getDate() === monthDay(r, d.getFullYear(), d.getMonth(), s.getDate());
     }
     case 'year': {
       if ((d.getFullYear() - s.getFullYear()) % n || d.getMonth() !== s.getMonth()) return false;
-      return d.getDate() === Math.min(s.getDate(), dim(d.getFullYear(), d.getMonth()));
+      return d.getDate() === monthDay(r, d.getFullYear(), d.getMonth(), s.getDate());
     }
+    case 'holy': { const m = globalThis.LUNAR && globalThis.LUNAR.get(k); return !!m && m.holy > 0; }      // the four Buddhist holy days of a lunar month
   }
   return false;
 }
@@ -138,7 +146,7 @@ function nextOcc(t, from, limit = 1500) {
     const s = pk(t.date), a = pk(start), step = Math.max(1, (r.n | 0) || 1) * (r.f === 'year' ? 12 : 1);
     let m = Math.floor(((a.getFullYear() - s.getFullYear()) * 12 + a.getMonth() - s.getMonth()) / step) * step;
     for (let i = 0; i < limit; i++, m += step) {
-      const y = s.getFullYear() + Math.floor((s.getMonth() + m) / 12), mo = (s.getMonth() + m) % 12, k = key(new Date(y, mo, Math.min(s.getDate(), dim(y, mo))));
+      const y = s.getFullYear() + Math.floor((s.getMonth() + m) / 12), mo = (s.getMonth() + m) % 12, k = key(new Date(y, mo, monthDay(r, y, mo, s.getDate())));
       if (r.until && k > r.until) return null;
       if (k >= start && occursOn(t, k)) return k;
     }
@@ -387,24 +395,37 @@ const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const MON_IDX = m => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m.slice(0, 3));
 const DAYS = 'sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?';
 const DOW_IDX = d => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(d.slice(0, 3));
-const KM_DAYS = [['អាទិត្យ', 0], ['ច័ន្ទ', 1], ['អង្គារ', 2], ['ពុធ', 3], ['ព្រហស្បតិ៍', 4], ['សុក្រ', 5], ['សៅរ៍', 6]];
-const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const ORD = { '1st': 1, first: 1, '2nd': 2, second: 2, '3rd': 3, third: 3, '4th': 4, fourth: 4, last: -1 }, ORDS = Object.keys(ORD).join('|');
+const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }, NUMS = '\\d{1,4}|' + Object.keys(NUMW).reverse().join('|');
+/* Khmer has no spaces between words, and some names are written in more than one way. GO: the word does not go on after this. */
+const GO = '(?![\\u17B6-\\u17D3])', KM_WEEK = 'សប្[តដ]ាហ៍?', KM_UNITS = `ថ្ងៃ|${KM_WEEK}|អាទិត្យ|ខែ|ឆ្នាំ`;
+const KM_DAYS = `(?:អាទិត្យ|ច័ន្ទ|អង្គារ៍?|ពុធ|ព្រហស្បត(?:្តិ៍?|ិ៍?|្ណ៍)|សុក្រ|សៅរ(?:ិ៍|៍))${GO}`, KM_DAY = `(?:${KM_DAYS}|ចន្ទ(?!គតិ))`;
+const KM_DOW = w => ['អា', 'ច', 'អង', 'ពុ', 'ព្រ', 'សុ', 'សៅ'].findIndex(p => w.startsWith(p));
+const KM_MONTHS = `(?:មករា|កុម្ភ[ៈះ:]?|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា(?!ការ)|វិច្ឆិកា|ធ្នូ)${GO}`;
+const KM_MON_IDX = w => ['មក', 'កុ', 'មី', 'មេ', 'ឧ', 'មិ', 'កក', 'សី', 'កញ', 'តុ', 'វិ', 'ធ្'].findIndex(p => w.startsWith(p));
+const KM_NUMW = ['', 'មួយ', 'ពីរ', 'បី', 'បួន', 'ប្រាំ', 'ប្រាំមួយ', 'ប្រាំពីរ', 'ប្រាំបី', 'ប្រាំបួន', 'ដប់'], KM_NUMS = '\\d{1,3}|' + KM_NUMW.slice(1).sort((a, b) => b.length - a.length).join('|');
+const KM_NUM = w => KM_NUMW.indexOf(w) > 0 ? KM_NUMW.indexOf(w) : +w;
+const KM_UNIT = u => u.startsWith('ថ្ងៃ') ? 'day' : u.startsWith('ខែ') ? 'month' : u.startsWith('ឆ្នាំ') ? 'year' : 'week';
+const PART = { 'ព្រឹក': 'morning', 'ថ្ងៃត្រង់': 'noon', 'រសៀល': 'afternoon', 'ល្ងាច': 'evening', 'យប់': 'night' };
+const PART_AT = { morning: '09:00', afternoon: '14:00', evening: '18:00', night: '20:00', 'ព្រឹក': '07:00', 'រសៀល': '14:00', 'ល្ងាច': '17:00', 'យប់': '20:00' };
 const khDigits = s => s.replace(/[\u17E0-\u17E9]/g, c => String(c.charCodeAt(0) - 0x17E0));
 
 function parseQuick(input, now = Date.now(), cats = []) {
-  let src = khDigits(String(input || '')), low = src.toLowerCase();
+  let src = String(input || ''), low = khDigits(src).replace(/[\u200B-\u200D\u2060]/g, ' ').toLowerCase();       // Khmer text often has invisible spaces
   if (low.length !== src.length) low = src;               // keep offsets aligned
-  const nowD = new Date(now), today = key(nowD);
-  const r = { title: '', date: null, time: '', repeat: null, prio: null, cat: null, catName: null, star: false, est: 0, hits: [] };
-  let dayDefault = '';
+  const nowD = new Date(now), today = key(nowD), cuts = [], rx = s => new RegExp(s);
+  const r = { title: '', date: null, time: '', repeat: null, prio: null, cat: null, catName: null, star: false, est: 0 };
+  let part = '', dayDefault = '', thisPart = false, span = null;          // part: morning, noon, afternoon, evening or night
   const cut = m => {
     const a = m.index, b = a + m[0].length;
     src = src.slice(0, a) + ' '.repeat(b - a) + src.slice(b);
     low = low.slice(0, a) + ' '.repeat(b - a) + low.slice(b);
-    r.hits.push(m[0].trim());
+    cuts.push([a, b]);
   };
   const take = (re, fn) => { const m = re.exec(low); if (m && fn(m) !== false) { cut(m); return true; } return false; };
+  const after = (m, re) => re.test(low.slice(0, m.index));                // what stands before a match
   const setDate = k => { if (!r.date) r.date = k; };
+  const setPart = w => { part = PART[w] || w; dayDefault = PART_AT[w] || ''; };
   const ymd = (y, m, d) => (m >= 0 && m < 12 && d >= 1 && d <= dim(y, m)) ? key(new Date(y, m, d)) : null;
   const future = (m, d, y) => {
     if (y) return ymd(y < 100 ? 2000 + y : y, m, d);
@@ -413,6 +434,10 @@ function parseQuick(input, now = Date.now(), cats = []) {
     return k;
   };
   const nextDow = (w, strict) => { let diff = (w - nowD.getDay() + 7) % 7; if (strict && diff === 0) diff = 7; return addDays(today, diff); };
+  const inNextWeek = w => addDays(nextDow(1, true), (w + 6) % 7);
+  const month = i => { const f = new Date(nowD.getFullYear(), nowD.getMonth() + i, 1); return [f.getFullYear(), f.getMonth()]; };
+  const nextDom = d => { for (let i = 0; i < 13; i++) { const k = ymd(...month(i), d); if (k && k >= today) return k; } return null; };       // the next day with this number
+  const inMonth = (o, next) => { const at = i => { const [y, m] = month(i); return key(new Date(y, m, monthDay(o, y, m, 1))); }; return next || at(0) < today ? at(1) : at(0); };   // "the last Friday of the month"
 
   // star ("*") and time needed ("~30m", "~2h")
   take(/(^|\s)[*★](?=\s|$)/, () => { r.star = true; });
@@ -429,91 +454,131 @@ function parseQuick(input, now = Date.now(), cats = []) {
   });
 
   // repeats
-  take(/\bevery\s+(other\s+)?(\d+\s+)?(day|week|month|year)s?\b/, m => {
-    r.repeat = { f: m[3], n: m[1] ? 2 : (parseInt(m[2], 10) || 1) };
-  }) ||
-  take(new RegExp(`\\bevery\\s+((?:(?:${DAYS})(?:day)?(?:\\s*(?:,|and|&)\\s*|\\s+|$))+)`), m => {
-    const days = [...new Set((m[1].match(new RegExp(DAYS, 'g')) || []).map(DOW_IDX))].sort();
-    r.repeat = { f: 'week', n: 1, days };
-  }) ||
-  take(/\b(?:every\s+weekday|weekdays)\b/, () => { r.repeat = { f: 'wkd', n: 1 }; }) ||
-  take(/\b(daily|weekly|monthly|yearly|annually)\b/, m => {
-    r.repeat = { f: { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year', annually: 'year' }[m[1]], n: 1 };
-  }) ||
-  take(/រាល់(ថ្ងៃ|សប្តាហ៍|សប្ដាហ៍|ខែ|ឆ្នាំ)/, m => {
-    r.repeat = { f: { 'ថ្ងៃ': 'day', 'សប្តាហ៍': 'week', 'សប្ដាហ៍': 'week', 'ខែ': 'month', 'ឆ្នាំ': 'year' }[m[1]], n: 1 };
-  });
+  const rep = o => { r.repeat = Object.assign({ f: o.f, n: 1 }, o); }, every = (n, f) => rep({ f, n: Math.max(1, Math.min(99, n || 1)) });
+  const weekly = (days, n = 1) => { days = [...new Set(days)].sort(); rep(n === 1 && String(days) === '1,2,3,4,5' ? { f: 'wkd' } : { f: 'week', n, days }); };
+  const range = (a, b) => { const out = [a]; while (a !== b) out.push(a = (a + 1) % 7); if (out.length > 6) rep({ f: 'day' }); else weekly(out); };
+  const nth = (n, w) => rep({ f: 'month', nth: n, dow: w }), monthEnd = () => rep({ f: 'month', nth: -1 });
+  const onDom = d => { const k = nextDom(d); if (!k) return false; rep({ f: 'month' }); setDate(k); };
+  const dow = `(${DAYS})(?:days?)?`, eachMonth = '(?:(?:every|each)\\s+month|monthly)', ofMonth = `(?:(?:of|in)\\s+(?:the|every|each)\\s+month|${eachMonth})`;
+  take(/\bevery\s+holy\s*days?\b/, () => rep({ f: 'holy' })) ||
+  take(rx(`\\bevery\\s+(${ORDS})\\s+${dow}\\b(\\s+${ofMonth}\\b)?`), m => ORD[m[1]] === 2 && !m[3] ? weekly([DOW_IDX(m[2])], 2) : nth(ORD[m[1]], DOW_IDX(m[2]))) ||      // "every second Monday" is every other week
+  take(rx(`\\b(?:on\\s+)?(?:the\\s+)?(${ORDS})\\s+${dow}\\s+(?:of\\s+|in\\s+)?${eachMonth}\\b`), m => nth(ORD[m[1]], DOW_IDX(m[2]))) ||
+  take(rx(`\\b${eachMonth}\\s+(?:on\\s+)?(?:the\\s+)?(${ORDS})\\s+${dow}\\b`), m => nth(ORD[m[1]], DOW_IDX(m[2]))) ||
+  take(rx(`\\bevery\\s+(?:last\\s+day(?:\\s+${ofMonth})?|month'?s?[\\s-]+end|end\\s+of\\s+(?:the\\s+)?month)\\b|\\b(?:on\\s+|at\\s+)?(?:the\\s+)?(?:last\\s+day|end)\\s+(?:of\\s+)?${eachMonth}\\b|\\b${eachMonth}\\s+(?:on\\s+)?(?:the\\s+)?last\\s+day\\b`), monthEnd) ||
+  take(rx(`\\bevery\\s+(\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s+(?:day|week|month|year|${DAYS}))(?:\\s+${ofMonth}\\b)?`), m => onDom(+m[1])) ||
+  take(rx(`\\b(?:on\\s+)?(?:the\\s+)?(\\d{1,2}(?:st|nd|rd|th)|first)\\s+(?:day\\s+)?(?:of\\s+)?${eachMonth}\\b|\\bevery\\s+first\\s+(?:day\\s+)?of\\s+the\\s+month\\b`), m => onDom(parseInt(m[1], 10) || 1)) ||
+  take(/\bevery\s+(other\s+|second\s+)?(third\s+)?(?:(\d{1,3})(?:st|nd|rd|th)?\s+)?(day|week|month|year)s?\b/, m => every(m[1] ? 2 : m[2] ? 3 : +m[3], m[4])) ||
+  take(rx(`\\bevery\\s+${dow}\\s*(?:-|–|to|through)\\s*${dow}\\b`), m => range(DOW_IDX(m[1]), DOW_IDX(m[2]))) ||
+  take(rx(`\\bevery\\s+(other\\s+)?((?:(?:${DAYS})(?:days?)?(?:\\s*(?:,|and|&)\\s*|\\s+|$))+)|\\b(?:on\\s+)?((?:${DAYS})days(?:\\s*(?:,|and|&)\\s*(?:${DAYS})days)*)\\b`), m => weekly((m[2] || m[3]).match(new RegExp(DAYS, 'g')).map(DOW_IDX), m[1] ? 2 : 1)) ||
+  take(/\b(?:every\s+(?:week|work(?:ing)?\s*)day|weekdays)\b/, () => rep({ f: 'wkd' })) ||
+  take(/\bevery\s+weekend\b/, () => weekly([0, 6])) ||
+  take(/\bevery\s+(morning|afternoon|evening|night)\b/, m => { rep({ f: 'day' }); setPart(m[1]); }) ||
+  take(/\b(daily|weekly|monthly|yearly|annually)\b/, m => rep({ f: { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year', annually: 'year' }[m[1]] }));
+  // the same in Khmer. អាទិត្យ is Sunday after ថ្ងៃ, and a week without it
+  const EV = '(?:រៀង)?រាល់\\s*', AT = '(?:នៅ\\s*)?', OF = '(?:នៃ|ក្នុង|របស់)?\\s*', D = '(?:ថ្ងៃ\\s*)?', kmNth = `(${KM_DAY})\\s*(?:${KM_WEEK}\\s*)?(ដំបូង|ចុងក្រោយ|ទី\\s*[1-4](?!\\d))`;
+  const onNth = m => nth(m[2] === 'ដំបូង' ? 1 : +m[2].slice(-1) || -1, KM_DOW(m[1]));
+  if (!r.repeat) take(rx(`${EV}ថ្ងៃ\\s*សីល`), () => rep({ f: 'holy' })) ||
+    take(rx(`${EV}ថ្ងៃ\\s*ធ្វើការ`), () => rep({ f: 'wkd' })) ||
+    take(rx(`${EV}${D}${kmNth}(?:\\s*${OF}(?:${EV})?ខែ)?`), onNth) || take(rx(`${AT}${D}${kmNth}\\s*${OF}${EV}ខែ`), onNth) || take(rx(`${EV}ខែ\\s*${AT}${D}${kmNth}`), onNth) ||
+    take(rx(`${EV}ចុង\\s*${KM_WEEK}`), () => weekly([0, 6])) ||
+    take(rx(`${EV}${D}(?:ចុងក្រោយ|ចុង)\\s*${OF}ខែ|${AT}${D}(?:ចុងក្រោយ|ចុង)\\s*${OF}${EV}ខែ`), monthEnd) ||
+    take(rx(`${EV}ដើម\\s*ខែ|${AT}ដើម\\s*${EV}ខែ`), () => onDom(1)) ||
+    take(rx(`${EV}ថ្ងៃ\\s*ទី\\s*(\\d{1,2})(?!\\d)(?:\\s*${OF}(?:${EV})?ខែ)?|${AT}ថ្ងៃ\\s*ទី\\s*(\\d{1,2})\\s*${OF}${EV}ខែ`), m => onDom(+(m[1] || m[2]))) ||
+    take(rx(`${EV}ថ្ងៃ\\s*(${KM_DAY})\\s*(?:ដល់|-|–)\\s*${D}(${KM_DAY})`), m => range(KM_DOW(m[1]), KM_DOW(m[2]))) ||
+    take(rx(`${EV}(?!អាទិត្យ)${D}(${KM_DAY}(?:\\s*(?:,|និង|&)?\\s*${D}${KM_DAY})*)`), m => weekly(m[1].match(new RegExp(KM_DAY, 'g')).map(KM_DOW))) ||
+    take(rx(`${EV}(ព្រឹក|រសៀល|ល្ងាច|យប់)`), m => { rep({ f: 'day' }); setPart(m[1]); }) ||
+    take(rx(`${EV}(?:(${KM_NUMS})\\s*)?(${KM_UNITS})(?:\\s*ម្[តដ]ង)?|(${KM_NUMS})\\s*(${KM_UNITS})\\s*ម្[តដ]ង`), m => every(KM_NUM(m[1] || m[3]), KM_UNIT(m[2] || m[4])));
+  // how long it goes on: "for 5 days"
+  if (r.repeat) take(rx(`\\bfor\\s+(${NUMS})\\s+(day|week|month|year)s?\\b|(?:ក្នុង\\s*|អស់\\s*)?រយៈ\\s*ពេល\\s*(${KM_NUMS})\\s*(${KM_UNITS})`), m => { span = m[1] ? { n: NUMW[m[1]] || +m[1], f: m[2] } : { n: KM_NUM(m[3]), f: KM_UNIT(m[4]) }; });
 
-  // relative amounts: "in 2 hours", "in 3 days"
-  take(/\bin\s+(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(min(?:ute)?s?|hours?|hrs?|h|days?|weeks?|months?)\b/, m => {
-    const n = NUMW[m[1]] || parseInt(m[1], 10), u = m[2];
-    if (/^(min|h)/.test(u)) {
-      const d = new Date(now + n * (u[0] === 'm' ? 60000 : 3600000));
-      setDate(key(d)); r.time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    } else if (u[0] === 'd') setDate(addDays(today, n));
-    else if (u[0] === 'w') setDate(addDays(today, 7 * n));
-    else { const d = new Date(nowD); d.setMonth(d.getMonth() + n); setDate(key(d)); }
-  });
+  // relative amounts: "in 2 hours", "in 3 days", "៣ ថ្ងៃទៀត"
+  const ahead = (n, u) => {
+    if (u !== 'min' && u !== 'hour') return setDate(nextAfter({ f: u, n }, today));
+    const d = new Date(now + n * (u === 'min' ? 60000 : 3600000));
+    setDate(key(d)); r.time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  take(rx(`\\bin\\s+(${NUMS})\\s+(min(?:ute)?s?|hours?|hrs?|h|days?|weeks?|months?|years?)\\b`), m => ahead(NUMW[m[1]] || +m[1], m[2].startsWith('mi') ? 'min' : m[2][0] === 'h' ? 'hour' : m[2].replace(/s$/, ''))) ||
+  take(/\bin\s+half\s+an\s+hour\b|កន្លះ\s*ម៉ោង\s*ទៀត/, () => ahead(30, 'min')) ||
+  take(rx(`(${KM_NUMS})\\s*(នាទី|ម៉ោង)\\s*(កន្លះ)?\\s*ទៀត`), m => ahead(KM_NUM(m[1]) + (m[3] ? 0.5 : 0), m[2] === 'នាទី' ? 'min' : 'hour')) ||
+  take(rx(`(${KM_NUMS})\\s*(${KM_UNITS})\\s*(?:ទៀត|ក្រោយ(?!\\s*ធ្វើ)|ខាងមុខ)`), m => after(m, /ទី\s*$/) ? false : ahead(KM_NUM(m[1]), KM_UNIT(m[2])));              // ថ្ងៃទី ៥ ខែក្រោយ is a date
 
   // explicit dates
-  take(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, m => { const k = ymd(+m[1], m[2] - 1, +m[3]); if (!k) return false; setDate(k); });
-  take(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, m => { const k = future(m[2] - 1, +m[1], m[3] && +m[3]); if (!k) return false; setDate(k); });
-  take(new RegExp(`\\b(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`), m => {
-    const k = future(MON_IDX(m[1]), +m[2], m[3] && +m[3]); if (!k) return false; setDate(k);
-  });
-  take(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS})\\b(?:,?\\s+(\\d{4}))?`), m => {
-    const k = future(MON_IDX(m[2]), +m[1], m[3] && +m[3]); if (!k) return false; setDate(k);
-  });
-  take(/\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b/, m => {
-    const d = +m[1]; if (d < 1 || d > 31) return false;
-    let y = nowD.getFullYear(), mo = nowD.getMonth();
-    for (let i = 0; i < 13; i++) {
-      const k = ymd(y, mo, d);
-      if (k && k >= today) { setDate(k); return; }
-      if (++mo > 11) { mo = 0; y++; }
-    }
-    return false;
-  });
+  const next = w => /next|ក្រោយ|មុខ/.test(w || '');
+  const dates = [
+    [/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, m => ymd(+m[1], m[2] - 1, +m[3])],
+    [/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, m => future(m[2] - 1, +m[1], m[3] && +m[3])],
+    [rx(`\\b(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`), m => future(MON_IDX(m[1]), +m[2], m[3] && +m[3])],
+    [rx(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS})\\b(?:,?\\s+(\\d{4}))?`), m => future(MON_IDX(m[2]), +m[1], m[3] && +m[3])],
+    [rx(`\\b(?:on\\s+)?(?:the\\s+)?(${ORDS})\\s+${dow}\\s+(?:of|in)\\s+(the|this|next)\\s+month\\b`), m => inMonth({ nth: ORD[m[1]], dow: DOW_IDX(m[2]) }, next(m[3]))],
+    [/\b(?:on\s+|at\s+|by\s+)?(?:the\s+)?(?:last\s+day|end)\s+of\s+(the|this|next)\s+month\b/, m => inMonth({ nth: -1 }, next(m[1]))],
+    [/\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b/, m => nextDom(+m[1])],
+    [rx(`${AT}${D}(?:ទី\\s*)?(\\d{1,2})(?!\\d)\\s*(?:ខែ\\s*)?(${KM_MONTHS})(?:\\s*(?:ឆ្នាំ\\s*)?(\\d{4}))?`), m => (m[3] || /ថ្ងៃ|ទី|ខែ/.test(m[0])) && !after(m, /\d$/) ? future(KM_MON_IDX(m[2]), +m[1], m[3] && +m[3]) : null],
+    [rx(`${AT}${D}ទី\\s*(\\d{1,2})(?!\\d)\\s*ខែ\\s*(\\d{1,2})(?!\\d)(?:\\s*(?:ឆ្នាំ\\s*)?(\\d{4}))?`), m => future(m[2] - 1, +m[1], m[3] && +m[3])],
+    [rx(`${AT}${D}(ចុង|ដើម)\\s*ខែ\\s*(?:(${KM_MONTHS})|(នេះ|ក្រោយ))?`), m => {
+      const end = m[1] === 'ចុង', i = m[2] ? KM_MON_IDX(m[2]) : 0;
+      return m[2] ? future(i, end ? dim(nowD.getFullYear() + (i < nowD.getMonth() ? 1 : 0), i) : 1) : inMonth({ nth: end ? -1 : 1 }, next(m[3]));
+    }],
+    [rx(`${AT}ថ្ងៃ\\s*ទី\\s*(\\d{1,2})(?!\\d)(?:\\s*ខែ\\s*(នេះ|ក្រោយ))?`), m => m[2] ? ymd(...month(next(m[2]) ? 1 : 0), +m[1]) : nextDom(+m[1])],
+    [rx(`${AT}${D}(${KM_DAY})\\s*(?:${KM_WEEK}|អាទិត្យ)\\s*(?:ក្រោយ|ខាងមុខ)|\\b(?:on\\s+)?${dow}\\s+(?:of\\s+)?next\\s+week\\b|\\bnext\\s+week\\s+(?:on\\s+)?${dow}\\b`), m => inNextWeek(m[1] ? KM_DOW(m[1]) : DOW_IDX(m[2] || m[3]))]
+  ];
+  const weekdays = [
+    [rx(`\\b(?:on\\s+)?(next\\s+|this\\s+)?(${DAYS})(?:day)?\\b`), m => nextDow(DOW_IDX(m[2]), next(m[1]))],
+    [rx(`${AT}(?:ថ្ងៃ\\s*(${KM_DAY})|(${KM_DAYS}))(?:\\s*(ក្រោយ(?!\\s*ធ្វើ)|ខាងមុខ|នេះ))?`), m => m[2] && after(m, rx(`(?:${KM_NUMS})\\s*$`)) ? null : nextDow(KM_DOW(m[1] || m[2]), next(m[3]))]       // មួយអាទិត្យ is one week
+  ];
+  const day = (re, f, set) => take(re, m => { const k = f(m); if (!k) return false; set(k); });
+  if (r.repeat) [...dates, ...weekdays].some(([re, f]) => day(rx(`(?:\\b(?:until|till?|through)\\s+|(?:រហូត\\s*)?ដល់\\s*)${re.source}`), f, k => { r.repeat.until = k; }));       // "until 30 January" is where it ends, not where it starts
+  for (const [re, f] of dates) day(re, f, setDate);
 
   // relative words
-  take(/\bday\s+after\s+tomorrow\b/, () => setDate(addDays(today, 2))) || take(/ខានស្អែក/, () => setDate(addDays(today, 2)));
-  take(/\b(?:tomorrow|tmrw|tmr|tomorow)\b/, () => setDate(addDays(today, 1))) || take(/(?:ថ្ងៃ)?ស្អែក/, () => setDate(addDays(today, 1)));
-  take(/\btonight\b/, () => { setDate(today); dayDefault = '20:00'; }) || take(/យប់នេះ/, () => { setDate(today); dayDefault = '20:00'; });
-  take(/\btoday\b/, () => setDate(today)) || take(/ថ្ងៃនេះ/, () => setDate(today));
-  take(/\bnext\s+week\b/, () => setDate(nextDow(1, true)));
-  take(/\bnext\s+month\b/, () => { const d = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 1); setDate(key(d)); });
-  take(new RegExp(`\\b(?:on\\s+)?(next\\s+|this\\s+)?(${DAYS})(?:day)?\\b`), m => setDate(nextDow(DOW_IDX(m[2]), !!(m[1] && m[1].startsWith('next')))));
-  for (const [w, i] of KM_DAYS) if (take(new RegExp('(?:ថ្ងៃ)?' + w), () => setDate(nextDow(i, false)))) break;
+  take(/\bday\s+after\s+tomorrow\b|(?:ថ្ងៃ\s*)?ខាន\s*ស្អែក/, () => setDate(addDays(today, 2)));
+  take(/\b(?:tomorrow|tmrw|tmr|tomorow)\b|(?:ថ្ងៃ\s*)?ស្អែក/, () => setDate(addDays(today, 1)));
+  take(/\btonight\b|យប់\s*នេះ/, () => { setDate(today); setPart('night'); thisPart = true; });
+  take(/\bthis\s+(morning|afternoon|evening)\b|(ព្រឹក|រសៀល|ល្ងាច)\s*នេះ/, m => { setDate(today); setPart(m[1] || m[2]); thisPart = true; });
+  take(/\btoday\b|ថ្ងៃ\s*នេះ/, () => setDate(today));
+  take(rx(`\\bnext\\s+week\\b|${AT}(?:${KM_WEEK}|អាទិត្យ)\\s*(?:ក្រោយ(?!\\s*ធ្វើ)|ខាងមុខ)`), m => { if (after(m, /ថ្ងៃ\s*$/)) return false; setDate(nextDow(1, true)); });
+  take(rx(`\\bnext\\s+month\\b|${AT}ខែ\\s*(?:ក្រោយ(?!\\s*ធ្វើ)|ខាងមុខ)`), m => { if (after(m, /ប្រាក់\s*$/)) return false; setDate(ymd(...month(1), 1)); });               // ប្រាក់ខែ is a salary
+  take(rx(`\\bthis\\s+weekend\\b|${AT}ចុង\\s*${KM_WEEK}\\s*នេះ`), () => setDate(nowD.getDay() ? nextDow(6) : today));
+  for (const [re, f] of weekdays) day(re, f, setDate);
 
-  // times
+  // times. A part of the day tells morning from evening: "tonight at 8", "tomorrow morning at 6"
   const setTime = (h, mi) => { if (h > 23 || mi > 59) return false; r.time = `${pad(h)}:${pad(mi)}`; };
+  const clock = (h, mi, p, guess) => {
+    if (h > 12 || !p) return setTime(guess && h <= 6 ? h + 12 : h, mi);
+    if (p === 'night') return h === 12 ? (mi ? setTime(0, mi) : setTime(23, 59)) : setTime(h < 5 ? h : h + 12, mi);
+    return setTime(p === 'morning' || h === 12 || (p === 'noon' && h > 9) ? h : h + 12, mi);
+  };
+  /* The word stays in the title when it is part of it: "Morning run", "Movie night", "Buy an evening dress". */
+  const findPart = () => {
+    const m = /\b(?:in\s+the\s+(morning|afternoon|evening)|at\s+(night))\b|\b(morning|afternoon|evening|night)\b|(?:នៅ\s*)?(?:ពេល\s*)?(ព្រឹក|រសៀល|ល្ងាច|យប់)/.exec(low); if (!m || after(m, /(?:អាហារ|បាយ|កណ្[តដ]ាល)\s*$/)) return;
+    const w = m[1] || m[2] || m[3] || m[4], a = m.index, b = a + m[0].length, end = cuts.some(c => c[1] <= a && a - c[1] < 2), day = w !== 'night' && (cuts.some(c => c[0] >= b && c[0] - b < 2) || !low.slice(b).trim());
+    const said = !m[3] || end || day;
+    if (said || (!low.slice(0, a).trim() && (r.date || r.repeat || /\d/.test(low)))) setPart(w);
+    if (said) cut(m);
+  };
+  const kmTime = /(?:(?:នៅ|វេលា)\s*)?ម៉ោង\s*(\d{1,2})(?!\d)(?:\s*[:.]\s*(\d{2})(?!\d)(?:\s*នាទី)?|\s*(កន្លះ)|\s*(?:និង\s*)?(\d{1,2})\s*នាទី)?(?:\s*(ព្រឹក|ថ្ងៃ\s*ត្រង់|រសៀល|ល្ងាច|យប់)(\s*នេះ)?)?/, own = kmTime.exec(low);
+  if (!part && !r.time && !(own && own[5])) findPart();
   take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/, m => {
     let h = +m[1] % 12; if (m[3][0] === 'p') h += 12; return setTime(h, +(m[2] || 0));
   }) ||
-  take(/\bat\s+(\d{1,2})(?::(\d{2}))?\b/, m => { let h = +m[1]; if (h <= 6 && !m[2]) h += 12; return setTime(h, +(m[2] || 0)); }) ||
-  take(/\b(\d{1,2}):(\d{2})\b/, m => setTime(+m[1], +m[2])) ||
-  take(/ម៉ោង\s*(\d{1,2})(?:[:.](\d{2}))?\s*(ព្រឹក|រសៀល|ល្ងាច|យប់)?/, m => {
-    let h = +m[1]; if (m[3] && m[3] !== 'ព្រឹក' && h < 12) h += 12; return setTime(h, +(m[2] || 0));
-  }) ||
-  take(/\bnoon\b/, () => setTime(12, 0)) || take(/\bmidnight\b/, () => setTime(23, 59));
-  if (!r.time) {
-    take(/\b(?:in\s+the\s+|this\s+)?(morning|afternoon|evening)\b/, m => { dayDefault = { morning: '09:00', afternoon: '14:00', evening: '18:00' }[m[1]]; }) ||
-    take(/(ព្រឹក|រសៀល|ល្ងាច|យប់)/, m => { dayDefault = { 'ព្រឹក': '07:00', 'រសៀល': '14:00', 'ល្ងាច': '17:00', 'យប់': '20:00' }[m[1]]; });
-    if (dayDefault) r.time = dayDefault;
-  }
+  take(/\bat\s+(\d{1,2})(?::(\d{2}))?\b/, m => clock(+m[1], +(m[2] || 0), part, !m[2])) ||
+  take(/\b(\d{1,2}):(\d{2})\b/, m => clock(+m[1], +m[2], part)) ||
+  take(kmTime, m => { if (m[6]) setDate(today); return clock(+m[1], m[3] ? 30 : +(m[2] || m[4] || 0), m[5] ? part = PART[m[5].replace(/\s/g, '')] : part, !m[2]); }) ||
+  take(/\b(?:at\s+)?noon\b|(?:នៅ\s*)?ថ្ងៃ\s*ត្រង់/, () => setTime(12, 0)) || take(/\b(?:at\s+)?midnight\b|អាធ្រាត្រ|កណ្[តដ]ាល\s*យប់/, () => setTime(23, 59));
+  if (!r.time && dayDefault && !(thisPart && hm(pk(today), dayDefault).getTime() <= now)) r.time = dayDefault;          // "this evening", said at 19:00, has no time
 
-  if (r.repeat) take(/\bafter\s+(?:it'?s\s+|i'?m\s+)?(?:done|finish(?:ed|ing)?|complet(?:ed|ion))\b|ក្រោយធ្វើរួច/, () => { r.repeat = { f: r.repeat.f === 'wkd' ? 'day' : r.repeat.f, n: r.repeat.n || 1, after: true }; });
+  if (r.repeat && r.repeat.f !== 'holy') take(/\bafter\s+(?:it'?s\s+|i'?m\s+)?(?:done|finish(?:ed|ing)?|complet(?:ed|ion))\b|ក្រោយ\s*ធ្វើ\s*រួច/, () => { r.repeat = { f: r.repeat.f === 'wkd' ? 'day' : r.repeat.f, n: r.repeat.n || 1, after: true }; });
   // fill in the date where only a time or repeat was given
   if (!r.date && r.repeat) {
-    const t = { date: today, repeat: r.repeat, time: r.time };
+    const t = { date: today, repeat: Object.assign({}, r.repeat, { n: 1 }), time: r.time };       // n: "every other Monday" starts with the next Monday
     let k = nextOcc(t, today);
     if (k === today && r.time && hm(pk(today), r.time).getTime() <= now) k = nextOcc(t, addDays(today, 1));
     r.date = k || today;
   } else if (!r.date && r.time) {
     r.date = hm(pk(today), r.time).getTime() > now ? today : addDays(today, 1);
-  }
+  } else if (thisPart && part === 'night' && r.time && r.time < '05:00') r.date = addDays(r.date, 1);          // "tonight at 1"
+  if (span && !r.repeat.after) r.repeat.until = addDays(nextAfter(span, r.date), -1);
 
-  let title = src.replace(/\s+/g, ' ').trim();
+  let title = src.replace(/\s+/g, ' ').replace(/^[\s\u200B]+|[\s\u200B]+$/g, '');
   for (let i = 0; i < 3; i++) title = title.replace(/^(?:at|on|by|in|from|every)\s+|\s+(?:at|on|by|in|from|every)$/i, '').replace(/^[,.\-–\s]+|[,.\-–\s]+$/g, '');
   r.title = title || String(input || '').trim();
   return r;
@@ -529,21 +594,23 @@ function toICS(store, now = Date.now()) {
   const day = (k, time) => k.replace(/-/g, '') + (time ? 'T' + time.replace(':', '') + '00' : ''), when = (name, ks, t) => name + (t.time ? (tz && ';TZID=' + tz) + ':' : ';VALUE=DATE:') + ks.map(k => day(k, t.time)).join(',');
   const fold = s => { let o = '', n = 0; for (const c of s) { const p = c.codePointAt(0), b = p < 128 ? 1 : p < 2048 ? 2 : p < 65536 ? 3 : 4; if (n + b > 75) { o += '\r\n '; n = 1; } o += c; n += b; } return o; };
   const rule = t => {
-    const r = t.repeat, d = pk(t.date), n = r.n > 1 ? ';INTERVAL=' + r.n : '', dd = d.getDate();
+    const r = t.repeat, d = pk(t.date), n = r.n > 1 ? ';INTERVAL=' + r.n : '', dd = d.getDate(), on = !r.nth ? '' : r.dow == null ? ';BYMONTHDAY=' + r.nth : ';BYDAY=' + r.nth + ICS_DAY[r.dow];
     return { day: 'DAILY' + n, wkd: 'WEEKLY;BYDAY=MO,TU,WE,TH,FR', week: 'WEEKLY' + n + ';WKST=SU;BYDAY=' + (r.days && r.days.length ? r.days : [d.getDay()]).map(i => ICS_DAY[i]),
-      month: 'MONTHLY' + n + (dd > 28 ? ';BYMONTHDAY=' + (dd === 31 ? -1 : dd) : ''), year: 'YEARLY' + n + (dd === 29 && d.getMonth() === 1 ? ';BYMONTH=2;BYMONTHDAY=-1' : '') }[r.f] + (r.until ? ';UNTIL=' + (tz && t.time ? utc(hm(pk(r.until), '23:59').getTime()) : day(r.until, t.time && '23:59')) : '');
+      month: 'MONTHLY' + n + (on || (dd > 28 ? ';BYMONTHDAY=' + (dd === 31 ? -1 : dd) : '')), year: 'YEARLY' + n + (on ? ';BYMONTH=' + (d.getMonth() + 1) + on : dd === 29 && d.getMonth() === 1 ? ';BYMONTH=2;BYMONTHDAY=-1' : '') }[r.f] + (r.until ? ';UNTIL=' + (tz && t.time ? utc(hm(pk(r.until), '23:59').getTime()) : day(r.until, t.time && '23:59')) : '');
   };
   // "Every month on the 30th" is the last day of February here. Other calendars leave February out, so ten years of them are added.
-  const feb = (t, k) => t.repeat.f !== 'month' || pk(t.date).getDate() < 29 || t.date.endsWith('31') ? [] : Array.from({ length: 10 }, (_, i) => key(new Date(+k.slice(0, 4) + i, 2, 0)))
+  const feb = (t, k) => t.repeat.f !== 'month' || t.repeat.nth || pk(t.date).getDate() < 29 || t.date.endsWith('31') ? [] : Array.from({ length: 10 }, (_, i) => key(new Date(+k.slice(0, 4) + i, 2, 0)))
     .filter(x => x >= k && x.slice(8) < t.date.slice(8) && occursOn(t, x));
   const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//To-do Calendar//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:To-do Calendar'], allDay = minOf(store.settings.allDayTime || '09:00'); let n = 0;
   if (tz) { const z = (o < 0 ? '-' : '+') + pad(Math.floor(Math.abs(o) / 60)) + pad(Math.abs(o) % 60); out.push('BEGIN:VTIMEZONE', 'TZID:' + tz, 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:' + z, 'TZOFFSETTO:' + z, 'END:STANDARD', 'END:VTIMEZONE'); }
   for (const t of store.tasks) {
     if (t.deleted || !t.date || (!t.repeat && t.done)) continue;
-    const k = single(t) ? t.date : nextOcc(t, t.date); if (!k) continue;
+    const holy = !!t.repeat && t.repeat.f === 'holy', k = single(t) ? t.date : nextOcc(t, holy && t.date < todayKey(now) ? todayKey(now) : t.date); if (!k) continue;
     const c = store.cats.find(x => x.id === t.cat), info = [t.notes, ...t.subs.map(s => (s.d ? '☑ ' : '☐ ') + s.t)].filter(Boolean).join('\n'), skip = Object.keys(t.skip || {}).filter(x => x > k).sort();
     out.push('BEGIN:VEVENT', 'UID:' + esc(t.id) + '@todo-calendar', 'DTSTAMP:' + utc(now), when('DTSTART', [k], t), ...(t.time ? [`DURATION:PT${t.est || 30}M`] : []), 'SUMMARY:' + esc(t.title));
-    if (!single(t)) { const more = feb(t, k); out.push('RRULE:FREQ=' + rule(t)); if (more.length) out.push(when('RDATE', more, t)); if (skip.length) out.push(when('EXDATE', skip, t)); }
+    if (holy) { const more = occurrences(t, addDays(k, 1), addDays(k, 730)); out.push('X-TODO-REPEAT:HOLY' + (t.repeat.until ? ' ' + day(t.repeat.until) : '')); if (more.length) out.push(when('RDATE', more, t)); }       // no rule can say it: the days of two years
+    else if (!single(t)) { const more = feb(t, k); out.push('RRULE:FREQ=' + rule(t)); if (more.length) out.push(when('RDATE', more, t)); }
+    if (!single(t) && skip.length) out.push(when('EXDATE', skip, t));
     if (info) out.push('DESCRIPTION:' + esc(info));
     if (c) out.push('CATEGORIES:' + esc(c.name));
     if (t.prio !== 1) out.push('PRIORITY:' + (t.prio ? 1 : 9));
@@ -587,12 +654,16 @@ function parseICS(text, now = Date.now(), allDay = '09:00') {
     else if (name === 'DESCRIPTION') ev.notes = unesc(val).trim().slice(0, 1000);
     else if (name === 'DTSTART') { const d = dt(val); if (d) Object.assign(ev, d); }
     else if (name === 'EXDATE') for (const v of val.split(',')) { const d = dt(v); if (d) (ev.skip = ev.skip || {})[d.date] = 1; }        // days taken out of the series
+    else if (name === 'X-TODO-REPEAT') { const [f, u] = val.trim().split(' '), end = u && dt(u); if (f === 'HOLY') ev.repeat = Object.assign({ f: 'holy', n: 1 }, end ? { until: end.date } : {}); }
     else if (name === 'RRULE') {
       const p = Object.fromEntries(val.split(';').map(x => x.split('=')));
       const f = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[p.FREQ];
       if (f) {
         ev.repeat = { f, n: parseInt(p.INTERVAL, 10) || 1 };
         if (f === 'week' && p.BYDAY) ev.repeat.days = p.BYDAY.split(',').map(d => ICS_DAY.indexOf(d.slice(-2))).filter(x => x >= 0);
+        const on = f === 'month' || f === 'year' ? /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(p.BYDAY || '') : null, nth = on ? +on[1] || +p.BYSETPOS || 0 : 0;       // "the first Monday", "the last Friday"
+        if (nth === -1 || (nth > 0 && nth < 6)) Object.assign(ev.repeat, { nth: nth > 4 ? -1 : nth, dow: ICS_DAY.indexOf(on[2]) });
+        else if ((f === 'month' || f === 'year') && !p.BYDAY && +p.BYMONTHDAY === -1) ev.repeat.nth = -1;
         if (f === 'week' && ev.repeat.n === 1 && String((ev.repeat.days || []).slice().sort()) === '1,2,3,4,5') ev.repeat = { f: 'wkd', n: 1 };
         if (p.UNTIL) { const u = dt(p.UNTIL); if (u) ev.repeat.until = u.date; } else ev.count = parseInt(p.COUNT, 10) || 0;
       }

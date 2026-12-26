@@ -41,10 +41,12 @@ test('calendar file: long lines are folded between letters, also in Khmer', () =
 
 test('calendar file: what goes out comes back in', () => {
   const ts = [T({ id: 'a', title: 'Path C:\\new; a, b', date: '2026-12-28', time: '07:30', est: 90, rems: [10, 1440], notes: 'x\ny' }), T({ id: 'b', title: 'Gym', date: '2026-12-25', repeat: { f: 'wkd', n: 1, until: '2027-02-01' }, skip: { '2026-12-29': 1 }, rems: [0] }),
-    T({ id: 'c', title: 'Rent', date: '2026-12-31', time: '09:00', repeat: { f: 'month', n: 1 }, rems: [4320] })];
+    T({ id: 'c', title: 'Rent', date: '2026-12-30', time: '09:00', repeat: { f: 'month', n: 1 }, rems: [4320] })];
   const back = L.parseICS(out(ts).text, now, '09:00').map(T);
   back.forEach((b, i) => { for (const k of ['title', 'date', 'time', 'notes', 'rems', 'repeat', 'skip']) assert.deepEqual(b[k], ts[i][k], ts[i].title + ' ' + k); });
   assert.deepEqual(back.map(b => b.est), [90, 0, 30]);
+  const rent = T({ id: 'd', title: 'On the 31st', date: '2026-12-31', repeat: { f: 'month', n: 1 } }), same = L.parseICS(out([rent]).text, now, '09:00').map(T)[0];       // comes back as "the last day": the same days
+  assert.equal(same.repeat.nth, -1); assert.deepEqual(L.occurrences(same, rent.date, '2028-12-31'), L.occurrences(rent, rent.date, '2028-12-31'));
 });
 
 test('ics import: "10 times", taken-out days, the length and the reminders of the event', () => {

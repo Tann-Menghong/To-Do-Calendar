@@ -591,7 +591,7 @@ main{display:grid}
       <select id="e-rep">
         <option value="" data-t="rNone"></option><option value="day" data-t="rDay"></option><option value="wkd" data-t="rWkd"></option>
         <option value="week" data-t="rWeek"></option><option value="month" data-t="rMonth"></option><option value="year" data-t="rYear"></option>
-        <option value="custom" data-t="everyN"></option>
+        <option value="holy" data-t="rHoly"></option><option value="custom" data-t="everyN"></option>
       </select></label>
     <div class="row2" id="e-custom" hidden>
       <label><span data-t="everyN">Every</span><input type="number" id="e-n" min="1" max="99" value="2" inputmode="numeric"></label>
@@ -599,6 +599,10 @@ main{display:grid}
     </div>
     <label class="sw" id="e-afterw" hidden><span data-t="fAfter">Count from the day I finish it</span><input type="checkbox" id="e-after"></label>
     <div class="fl" id="e-dayswrap" hidden><span data-t="onDays">On</span><div class="chips" id="e-days"></div></div>
+    <div class="row2" id="e-nthw" hidden>
+      <label><span data-t="onDays">On</span><select id="e-nth"><option value=""></option><option value="1" data-t="nth1"></option><option value="2" data-t="nth2"></option><option value="3" data-t="nth3"></option><option value="4" data-t="nth4"></option><option value="-1" data-t="nthL"></option></select></label>
+      <label id="e-dowl">&nbsp;<select id="e-dow"></select></label>
+    </div>
     <label id="e-untilw" hidden><span data-t="until">Until</span><input type="date" id="e-until"></label>
     <div class="fl"><span data-t="fRems">Reminders</span><div class="chips" id="e-rems"></div></div>
     <div class="row2">

@@ -620,7 +620,7 @@ function quickPreview() {
   if (r.star) bits.push('★');
   if (r.date) bits.push(I.fDate(r.date)); else if (plain()) bits.push(t('noDate'));
   if (r.time) bits.push(I.fTime(r.time));
-  if (r.repeat) bits.push(I.repeatLabel(r.repeat));
+  if (r.repeat) bits.push(I.repeatLabel(r.repeat, true));
   if (r.est) bits.push('⏱ ' + estText(r.est));
   const g = listId() ? { cat: '', prio: guesses(r).prio } : guesses(r);
   if (r.cat) bits.push('#' + catName(catOf(r.cat)));
@@ -641,6 +641,10 @@ function clashNote(x, k) {
 }
 /* Date for a new task: the open day, no date in a list, else today. */
 const newDate = () => ui.view === 'day' ? ui.sel : plain() ? '' : L.todayKey();
+/* The day to show for a task: its own, or the next day of its repeat. */
+const dayOf = x => !x.date || L.single(x) ? x.date : L.nextOcc(x, x.date > L.todayKey() ? x.date : L.todayKey()) || x.date;
+/* When a task takes place, to see whether an edit changed it. */
+const whenKey = x => { const r = x.repeat; return [x.date, ...(r ? [r.f, r.n || 1, r.f === 'week' ? (r.days && r.days.length ? r.days.slice().sort() : L.pk(x.date).getDay()) : '', r.nth || '', r.dow ?? '', r.until || '', !!r.after] : [])].join(); };
 /* The calendar goes to the day of a task you add or change. Today stays on today, so the message names the day instead. */
 function showDay(date) {
   if (!date) return '';
@@ -650,7 +654,7 @@ function showDay(date) {
 function quickAdd(e) {
   e.preventDefault();
   if (!$('#qa-in').value.trim()) return openEdit(null, newDate());
-  const x = fromQuick(quickParse()), date = x.date;
+  const x = fromQuick(quickParse()), date = dayOf(x);
   store.tasks.push(x);
   $('#qa-in').value = ''; quickPreview();
   const day = showDay(date);
@@ -757,13 +761,30 @@ function subsHtml() {
   $('#e-subs').innerHTML = ui.draft.subs.map((s, i) => `<div class="sub"><input type="checkbox" data-i="${i}" ${s.d ? 'checked' : ''} aria-label="${esc(t('complete'))}"><input type="text" data-si="${i}" maxlength="140"><button type="button" data-x="${i}" aria-label="${esc(t('del'))}">${X}</button></div>`).join('');
   $$('#e-subs input[type=text]').forEach(inp => { inp.value = ui.draft.subs[+inp.dataset.si].t; });
 }
+const repUnit = () => { const v = $('#e-rep').value; return v === 'custom' ? $('#e-unit').value : v; };
 function repUi() {
-  const v = $('#e-rep').value, unit = $('#e-unit').value;
+  const v = $('#e-rep').value, unit = repUnit();
   $('#e-custom').hidden = v !== 'custom';
-  const can = !!v && v !== 'wkd' && ui.draft.kind !== 'event', after = can && $('#e-after').checked;
+  const can = !!v && v !== 'wkd' && v !== 'holy' && ui.draft.kind !== 'event', after = can && $('#e-after').checked;
   $('#e-afterw').hidden = !can;
-  $('#e-dayswrap').hidden = after || !(v === 'week' || (v === 'custom' && unit === 'week'));
+  $('#e-dayswrap').hidden = after || unit !== 'week';
+  $('#e-nthw').hidden = after || !(unit === 'month' || unit === 'year'); nthUi();
   $('#e-untilw').hidden = !v || after;
+}
+/* A month or a year: on the day of the date above, or on "the 1st Monday". */
+function nthUi() {
+  const k = $('#e-date').value, d = L.pk(k && L.validKey(k) ? k : L.todayKey()), on = !!$('#e-nth').value;
+  $('#e-nth').options[0].textContent = repUnit() === 'year' ? I.fmt(d, { month: 'short', day: 'numeric' }) : t('dayN', { n: d.getDate() });
+  $('#e-dowl').hidden = !on; if (!on) $('#e-dow').value = String(d.getDay());
+}
+/* Put a repeat into the form. */
+function setRepeat(r) {
+  $('#e-rep').querySelector('[value=holy]').hidden = !S.lunar && !(r && r.f === 'holy');
+  $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
+  $('#e-n').value = r && r.n > 1 ? r.n : 2; $('#e-unit').value = r && !['wkd', 'holy'].includes(r.f) ? r.f : 'day';
+  $('#e-until').value = (r && r.until) || ''; $('#e-after').checked = !!(r && r.after);
+  $('#e-dow').innerHTML = [0, 1, 2, 3, 4, 5, 6].map(i => (S.weekStart + i) % 7).map(d => `<option value="${d}">${esc(I.fmt(new Date(2026, 1, 1 + d), { weekday: 'long' }))}</option>`).join('') + `<option value="">${esc(t('nthDay'))}</option>`;
+  $('#e-nth').value = r && r.nth ? String(r.nth) : ''; if (r && r.nth) $('#e-dow').value = r.dow == null ? '' : String(r.dow);
 }
 function kindUi() {
   const ev = ui.draft.kind === 'event';
@@ -779,7 +800,7 @@ function quickDates() {
 function dateUi() {
   const v = $('#e-date').value, ev = ui.draft.kind === 'event', seen = new Set();
   $('#e-dq').innerHTML = quickDates().filter(([k]) => !(ev && !k) && !seen.has(k) && seen.add(k)).map(([k, l]) => `<button type="button" data-dq="${k}" aria-pressed="${v === k}">${esc(t(l))}</button>`).join('');
-  $('#e-undated').hidden = !!v || ev;
+  $('#e-undated').hidden = !!v || ev; nthUi();
 }
 const LICON = { web: '🔗', mail: '✉️', tel: '📞' };
 function linksUi() {
@@ -798,10 +819,7 @@ function openEdit(x, k, kind) {
   const base = x || newTask({ date: k ?? ui.sel, cat: listId(), star: onTasks() && ui.cat === STAR, kind: kind || (ui.view === 'events' ? 'event' : 'task'), rems: kind === 'event' || ui.view === 'events' ? [1440] : S.rems.slice() });
   ui.draft = { kind: base.kind, subs: base.subs.map(s => ({ t: s.t, d: !!s.d })), rems: base.rems.slice(), days: (base.repeat && base.repeat.days) || [L.pk(base.date || L.todayKey()).getDay()], star: !!base.star };
   $('#e-title').value = base.title; $('#e-date').value = base.date; $('#e-time').value = base.time;
-  const r = base.repeat;
-  $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
-  $('#e-n').value = r && r.n > 1 ? r.n : 2; $('#e-unit').value = r ? (r.f === 'wkd' ? 'day' : r.f) : 'day';
-  $('#e-until').value = (r && r.until) || ''; $('#e-after').checked = !!(r && r.after);
+  setRepeat(base.repeat);
   $('#e-nag').innerHTML = [0, 5, 10, 15, 30].map(n => `<option value="${n}">${esc(n ? t('nagEvery', { n }) : t('off'))}</option>`).join('');
   $('#e-nag').value = String(base.nag || 0);
   $('#e-prio').value = String(base.prio); $('#e-alarm').checked = !!base.alarm; $('#e-pin').checked = !!base.pin;
@@ -842,9 +860,10 @@ function openFrom(ref) {
 }
 function readRepeat() {
   const v = $('#e-rep').value; if (!v) return null;
-  const r = v === 'custom' ? { f: $('#e-unit').value, n: Math.max(1, Math.min(99, parseInt($('#e-n').value, 10) || 1)) } : { f: v, n: 1 };
-  if ($('#e-after').checked && r.f !== 'wkd' && ui.draft.kind !== 'event') { r.after = true; return r; }
+  const r = v === 'custom' ? { f: repUnit(), n: Math.max(1, Math.min(99, parseInt($('#e-n').value, 10) || 1)) } : { f: v, n: 1 };
+  if (!$('#e-afterw').hidden && $('#e-after').checked) { r.after = true; return r; }
   if (r.f === 'week') r.days = ui.draft.days.slice().sort();
+  if (!$('#e-nthw').hidden && $('#e-nth').value) { r.nth = +$('#e-nth').value; if ($('#e-dow').value) r.dow = +$('#e-dow').value; }
   if ($('#e-until').value) r.until = $('#e-until').value;
   return r;
 }
@@ -860,12 +879,12 @@ function saveEdit(e) {
     subs: ui.draft.subs.filter(s => s.t.trim()), notes: $('#e-notes').value.trim(), pin: $('#e-pin').checked, est: +$('#e-est').value || 0, star: ui.draft.star && ui.draft.kind !== 'event', up: Date.now() };
   if (v.kind === 'event') Object.assign(v, { done: false, doneAt: 0, doneOn: {} });
   if (v.pin) store.tasks.forEach(x => { if (x.pin) { x.pin = false; x.up = Date.now(); } });
-  const ex = ui.editing && byId(ui.editing);
+  const ex = ui.editing && byId(ui.editing), moved = !ex || whenKey(ex) !== whenKey(v);
   let x = ex;
-  if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; if (ex.date !== v.date || JSON.stringify(ex.repeat) !== JSON.stringify(v.repeat)) delete ex.skip; Object.assign(ex, v); }
+  if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; if (moved) delete ex.skip; Object.assign(ex, v); }
   else { x = newTask(v); store.tasks.push(x); }
   ui.draft.id = x.id;
-  const cn = showDay(date) + clashNote(x, date);
+  const k = dayOf(x), cn = (moved ? showDay(k) : '') + clashNote(x, k);
   closeSheet(); persist(); renderAll();
   if (ex) withUndo(t('saved') + cn, before); else toast(t('added') + cn);
 }
@@ -880,10 +899,7 @@ function fillEdit(v) {
   if (v.est != null) estUi(v.est);
   dateUi();
   if ('repeat' in v) {
-    const r = v.repeat;
-    $('#e-rep').value = !r ? '' : (r.n > 1 ? 'custom' : r.f);
-    $('#e-n').value = r && r.n > 1 ? r.n : 2; $('#e-unit').value = r ? (r.f === 'wkd' ? 'day' : r.f) : 'day';
-    $('#e-after').checked = !!(r && r.after);
+    const r = v.repeat; setRepeat(r);
     if (r && r.days) { ui.draft.days = r.days.slice(); dayChips(ui.draft.days); }
     repUi();
   }
@@ -950,7 +966,7 @@ function duplicate() {
 function shareTask() {
   const x = byId(ui.editing); if (!x) return;
   const lines = [x.title]; if (x.date) lines.push(I.fDate(ui.occ || x.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' + I.fTime(x.time));
-  if (x.repeat) lines.push(I.repeatLabel(x.repeat));
+  if (x.repeat) lines.push(I.repeatLabel(x.repeat, true));
   if (x.subs.length) lines.push(...x.subs.map(s => (s.d ? '[x] ' : '[ ] ') + s.t));
   if (x.notes) lines.push('', x.notes);
   N.share(lines.join('\n'));
@@ -1560,7 +1576,7 @@ async function settingsAction(act) {
       const set = ui.newSet; ui.newSet = null; use(set); toast(t('setDone'), () => use(before)); break;
     }
     case 'icsout': { const f = L.toICS(store); await N.saveFile(`todo-calendar-${L.todayKey()}.ics`, 'text/calendar', f.text); toast(t('icsSaved', { n: f.n })); break; }
-    case 'csv': await N.saveFile(`todo-calendar-${L.todayKey()}.csv`, 'text/csv', L.csv(store, { repeat: I.repeatLabel })); toast(t('backedUp')); break;
+    case 'csv': await N.saveFile(`todo-calendar-${L.todayKey()}.csv`, 'text/csv', L.csv(store, { repeat: r => I.repeatLabel(r, true) })); toast(t('backedUp')); break;
     case 'ics': {
       const f = await N.openFile(['text/calendar', 'text/plain', '*/*']);
       const evs = L.parseICS(f.text, Date.now(), S.allDayTime);
@@ -1860,6 +1876,7 @@ $('#p-edit').addEventListener('submit', saveEdit);
 $('#e-kind').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; ui.draft.kind = b.dataset.k; kindUi(); });
 $('#e-rep').addEventListener('change', repUi);
 $('#e-unit').addEventListener('change', repUi);
+$('#e-nth').addEventListener('change', nthUi);
 $('#e-dq').addEventListener('click', e => { const b = e.target.closest('[data-dq]'); if (!b) return;
   if (!b.dataset.dq) { $('#e-time').value = ''; $('#e-rep').value = ''; repUi(); }
   $('#e-date').value = b.dataset.dq; $('#e-date').dispatchEvent(new Event('change')); });

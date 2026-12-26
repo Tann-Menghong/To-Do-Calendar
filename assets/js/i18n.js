@@ -27,6 +27,7 @@ const D = {
   timeHint: ['Leave the time empty for all day.', 'ទុកម៉ោងទទេ សម្រាប់ពេញមួយថ្ងៃ។'],
   fRepeat: ['Repeat', 'ធ្វើម្តងទៀត'], rNone: ['Never', 'មិនធ្វើម្តងទៀត'], rDay: ['Every day', 'រាល់ថ្ងៃ'], rWkd: ['Weekdays (Mon–Fri)', 'ថ្ងៃធ្វើការ (ច័ន្ទ–សុក្រ)'],
   rWeek: ['Every week', 'រាល់សប្តាហ៍'], rMonth: ['Every month', 'រាល់ខែ'], rYear: ['Every year', 'រាល់ឆ្នាំ'],
+  rHoly: ['Every holy day', 'រាល់ថ្ងៃសីល'], dayN: ['Day {n}', 'ថ្ងៃទី {n}'], nth1: ['1st', 'ទី១'], nth2: ['2nd', 'ទី២'], nth3: ['3rd', 'ទី៣'], nth4: ['4th', 'ទី៤'], nthL: ['last', 'ចុងក្រោយ'], nthDay: ['day', 'ថ្ងៃ'], nthOf: ['{n} {d}', '{d}{n}'], untilD: ['until {d}', 'រហូតដល់ {d}'],
   everyN: ['Every', 'រៀងរាល់'], uday: ['days', 'ថ្ងៃ'], uweek: ['weeks', 'សប្តាហ៍'], umonth: ['months', 'ខែ'], uyear: ['years', 'ឆ្នាំ'],
   until: ['Until (optional)', 'រហូតដល់ (ស្រេចចិត្ត)'], onDays: ['On', 'នៅថ្ងៃ'],
   fRems: ['Reminders', 'ការរំលឹក'], remAt: ['At time', 'ទាន់ពេល'], uMin: ['{n} min', '{n} នាទី'], uHr: ['{n} h', '{n} ម៉ោង'], uDays: ['{n} days', '{n} ថ្ងៃ'], uDay1: ['{n} day', '{n} ថ្ងៃ'], uWk1: ['{n} week', '{n} សប្តាហ៍'], uWks: ['{n} weeks', '{n} សប្តាហ៍'], remOther: ['Other time', 'ពេលផ្សេង'],
@@ -303,14 +304,16 @@ function remLabel(m) {
   if (m % 1440 === 0) return t(m === 1440 ? 'uDay1' : 'uDays', { n: m / 1440 });
   return [m >= 60 ? t('uHr', { n: Math.floor(m / 60) }) : '', m % 60 ? t('uMin', { n: m % 60 }) : ''].filter(Boolean).join(' ');
 }
-function repeatLabel(r) {
+/* "Every 2 weeks · Mon, Wed", "Every month · 1st Monday". full: with the last day too. */
+function repeatLabel(r, full) {
   if (!r) return t('rNone');
   if (r.after) return repeatLabel({ f: r.f, n: r.n }) + ' · ' + t('afterDone');
-  const n = r.n > 1 ? r.n : 0;
-  if (r.f === 'wkd') return t('rWkd');
-  if (n) return `${t('everyN')} ${num(n)} ${t('u' + r.f)}`;
-  if (r.f === 'week' && r.days && r.days.length) return t('rWeek') + ' · ' + r.days.map(d => fmt(new Date(2026, 1, 1 + d), { weekday: 'short' })).join(', ');
-  return t({ day: 'rDay', week: 'rWeek', month: 'rMonth', year: 'rYear' }[r.f]);
+  const day = (d, weekday) => fmt(new Date(2026, 1, 1 + d), { weekday }), monFirst = d => (d + 6) % 7;
+  const out = [r.n > 1 && D['u' + r.f] ? `${t('everyN')} ${num(r.n)} ${t('u' + r.f)}` : t({ day: 'rDay', wkd: 'rWkd', week: 'rWeek', month: 'rMonth', year: 'rYear', holy: 'rHoly' }[r.f] || 'repeats')];
+  if (r.f === 'week' && r.days && r.days.length) out.push(r.days.slice().sort((a, b) => monFirst(a) - monFirst(b)).map(d => day(d, 'short')).join(', '));
+  if (r.nth && (r.f === 'month' || r.f === 'year')) out.push(t('nthOf', { n: t(r.nth < 0 ? 'nthL' : 'nth' + r.nth), d: r.dow == null ? t('nthDay') : day(r.dow, 'long') }));
+  if (full && r.until) out.push(t('untilD', { d: fDate(r.until) }));
+  return out.join(' · ');
 }
 root.I18N = { D, S, t, num, loc, fmt, fClock, fDate, fTime, fMonth, fWeekdays, remLabel, repeatLabel };
 })(typeof window !== 'undefined' ? window : globalThis);
