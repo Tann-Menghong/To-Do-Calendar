@@ -5,6 +5,7 @@
 const N = root.NATIVE, I = root.I18N, L = root.TL, t = I.t;
 const KM = /[\u1780-\u17FF]/;
 let pingCache = { at: 0, ok: false, info: null }, busy = false;
+let stopped = false, request = null;                    // Stop was tapped; the request the PC is answering now
 
 function S() { return root.APP.store().settings; }
 function pcBase() {
@@ -15,17 +16,22 @@ function pcBase() {
   if (!/:\d+(\/|$)/.test(u.replace(/^https?:\/\//, ''))) u = u.replace(/\/$/, '') + ':8787';
   return u.replace(/\/$/, '');
 }
-async function pcFetch(path, opts = {}, ms = 4000) {
-  const base = pcBase(); if (base == null) throw new Error('no PC address');
-  const ctl = new AbortController(), timer = ms ? setTimeout(() => ctl.abort(), ms) : 0;
+async function pcFetch(path, opts = {}, ms = 4000, ctl = new AbortController()) {
+  const base = pcBase(); if (base == null) throw new Error(t('pcNoAddr'));
+  const timer = ms ? setTimeout(() => ctl.abort(), ms) : 0;
   try {
     const r = await fetch(base + path, Object.assign({}, opts, { signal: ctl.signal,
       headers: Object.assign({ 'X-Key': S().pcKey || '', 'Content-Type': 'application/json' }, opts.headers || {}) }));
-    if (r.status === 401) throw new Error('wrong key');
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r;
-  } finally { if (timer) clearTimeout(timer); }
+    if (r.ok) return r;
+    if (r.status === 401) throw new Error(t('pcBadKey'));
+    if (r.status === 503) throw new Error(t('pcNoAI'));
+    const j = await r.json().catch(() => null);          // the companion or Ollama says what is wrong: "model not found"
+    throw new Error(j && j.error || 'HTTP ' + r.status);
+  } catch (e) { throw noAnswer(e) ? new Error(t('pcOff')) : e; }
+  finally { if (timer) clearTimeout(timer); }
 }
+/* No connection, or no answer in time. The browser's own words for it ("Failed to fetch") help nobody. */
+const noAnswer = e => e.name === 'AbortError' || e instanceof TypeError;
 async function ping(force) {
   if (!force && Date.now() - pingCache.at < 60000) return pingCache;
   try { const r = await pcFetch('/api/ping', {}, 2500); pingCache = { at: Date.now(), ok: true, info: await r.json() }; }
@@ -47,6 +53,7 @@ const unthink = s => s.replace(/<think>[\s\S]*?(<\/think>\s*|$)/g, '');
 
 /* one streaming request on whichever engine is picked */
 async function run(eng, sys, user, { schema, grammar, max = 400, temp = 0.4, onTok } = {}) {
+  if (stopped) return '';
   const tok = onTok && ((c, all) => onTok(c, unthink(all)));
   if (eng.kind === 'phone') {
     try { return unthink(await N.ai.generate(sys, user, grammar, max, temp, tok)); }
@@ -56,26 +63,32 @@ async function run(eng, sys, user, { schema, grammar, max = 400, temp = 0.4, onT
     messages: [{ role: 'system', content: sys }, { role: 'user', content: user }],
     options: { temperature: temp, num_predict: max, num_ctx: 4096 } };
   if (schema) body.format = schema;
-  const r = await pcFetch('/api/chat', { method: 'POST', body: JSON.stringify(body) }, 0);
-  const rd = r.body.getReader(), dec = new TextDecoder();
-  let buf = '', text = '';
-  for (;;) {
-    const { value, done } = await rd.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line) continue;
-      let j; try { j = JSON.parse(line); } catch (e) { continue; }
-      if (j.error) throw new Error(j.error);
-      const c = j.message && j.message.content || '';
-      if (c) { text += c; tok && tok(c, text); }
+  const ctl = request = new AbortController(), dec = new TextDecoder();
+  let buf = '', text = '', quiet = 0;
+  const news = () => { clearTimeout(quiet); quiet = setTimeout(() => ctl.abort(), QUIET); };
+  try {
+    news();
+    const r = await pcFetch('/api/chat', { method: 'POST', body: JSON.stringify(body) }, 0, ctl), rd = r.body.getReader();
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      news(); buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        let j; try { j = JSON.parse(line); } catch (e) { continue; }
+        if (j.error) throw new Error(j.error);
+        const c = j.message && j.message.content || '';
+        if (c) { text += c; tok && tok(c, text); }
+      }
     }
-  }
+  } catch (e) { if (!stopped) throw noAnswer(e) ? new Error(t('pcOff')) : e; }       // stopped: what came so far is the answer
+  finally { clearTimeout(quiet); if (request === ctl) request = null; }
   return unthink(text);
 }
-const stop = () => { if (N.isApp) N.ai.stop(); };
+const QUIET = 300000;                                    // a large model may take minutes for its first word
+const stop = () => { stopped = true; if (request) request.abort(); if (N.isApp) N.ai.stop(); };
 
 function jsonFrom(text) {
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
@@ -116,6 +129,7 @@ const STEPS_GBNF = `root ::= "{" ws "\\"steps\\":" ws "[" ws str ( "," ws str ){
 ${G_BASE}`;
 
 async function makeTasks(text, onTok) {
+  stopped = false;
   const now = Date.now(), km = KM.test(text) || S().lang === 'km', eng = await pick(km);
   if (!eng) throw new Error(t('aiNone'));
   const sys = `You turn the user's plans into a to-do list. Today is ${L.pk(L.todayKey(now)).toLocaleDateString('en', { weekday: 'long' })} ${L.todayKey(now)}.
@@ -133,6 +147,7 @@ Rules: one task for each thing to do. "date" must be one of the dates above, wri
   return { eng, list };
 }
 async function steps(title, notes) {
+  stopped = false;
   const km = KM.test(title) || S().lang === 'km', eng = await pick(km);
   if (!eng) throw new Error(t('aiNone'));
   const sys = `You break one task into 3 to 7 small, concrete steps, in order. Each step is a short action, at most 8 words${km ? ', written in Khmer' : ''}. Reply with JSON only.`;
@@ -141,6 +156,7 @@ async function steps(title, notes) {
   return (j && Array.isArray(j.steps) ? j.steps : []).map(s => String(s).trim().slice(0, 140)).filter(Boolean).slice(0, 8);
 }
 async function ask(question, onTok) {
+  stopped = false;
   const now = Date.now(), km = KM.test(question) || S().lang === 'km', eng = await pick(km);
   if (!eng) throw new Error(t('aiNone'));
   const sys = `You are a planning assistant inside a to-do app. Be brief and practical: at most 8 short lines, no tables. Today is ${L.pk(L.todayKey(now)).toLocaleDateString('en', { weekday: 'long' })} ${L.todayKey(now)}, time ${new Date(now).toTimeString().slice(0, 5)}.${km ? ' Answer in Khmer.' : ''}
@@ -174,13 +190,12 @@ async function doAsk(q) {
   if (busy) { stop(); return; }
   q = (q || $('#ai-in').value).trim(); if (!q) return;
   props = []; renderProps();
-  $('#ai-out').textContent = N.isApp && S().aiEngine !== 'pc' ? t('aiThinking') : t('aiThinking');
+  $('#ai-out').textContent = t('aiThinking');
   setBusy(true);
-  let first = true;
   try {
-    const r = await ask(q, (c, all) => { if (first) { first = false; } $('#ai-out').textContent = all; });
+    const r = await ask(q, (c, all) => { $('#ai-out').textContent = all; });
     warnKhmer(r.eng, q);
-    if (!r.text.trim()) $('#ai-out').textContent = '…';
+    if (!r.text.trim()) $('#ai-out').textContent = stopped ? '' : '…';
   } catch (e) { fail(e); }
   setBusy(false);
 }
@@ -191,7 +206,7 @@ async function doMake() {
     const r = await makeTasks(q);
     warnKhmer(r.eng, q);
     props = r.list.map(x => Object.assign({ on: true }, x));
-    $('#ai-out').textContent = props.length ? '' : t('aiNoTasks');
+    $('#ai-out').textContent = props.length || stopped ? '' : t('aiNoTasks');
     renderProps();
   } catch (e) { fail(e); }
   setBusy(false);

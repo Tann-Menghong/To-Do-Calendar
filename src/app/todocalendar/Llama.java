@@ -13,6 +13,8 @@ final class Llama {
 
     private static Boolean available = null;
     private static String loadedPath = null;
+    /** Stop was tapped. Also counts while the model is still loading, which takes some seconds. */
+    static volatile boolean stopped = false;
 
     static synchronized boolean available() {
         if (available == null) {
@@ -61,5 +63,5 @@ final class Llama {
         loadedPath = null;
     }
 
-    static void stop() { if (loadedPath != null) nativeStop(); }
+    static void stop() { stopped = true; if (loadedPath != null) nativeStop(); }
 }

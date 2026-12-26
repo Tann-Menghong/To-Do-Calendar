@@ -25,6 +25,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_old"
+        android:dataExtractionRules="@xml/backup"
         android:extractNativeLibs="true"
         android:largeHeap="true"
         android:usesCleartextTraffic="true">

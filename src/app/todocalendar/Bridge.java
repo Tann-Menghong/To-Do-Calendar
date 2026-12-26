@@ -416,12 +416,13 @@ final class Bridge {
     }
 
     @JavascriptInterface public void aiGenerate(int id, String system, String user, String grammar, int max, double temp) {
+        Llama.stopped = false;
         gen.execute(() -> {
             try {
                 if (!Llama.ensure(ctx)) { a.js("__ai(" + id + ",'err'," + JSONObject.quote(Llama.installed(ctx) ? "could not load the model" : "no model on the phone") + ")"); return; }
-                String err = Llama.nativeGenerate(system, user, grammar, Math.max(16, Math.min(max, 1024)), (float) temp, bytes -> {
+                String err = Llama.stopped ? null : Llama.nativeGenerate(system, user, grammar, Math.max(16, Math.min(max, 1024)), (float) temp, bytes -> {
                     a.js("__ai(" + id + ",'tok'," + JSONObject.quote(new String(bytes, StandardCharsets.UTF_8)) + ")");
-                    return true;
+                    return !Llama.stopped;
                 });
                 a.js("__ai(" + id + "," + (err == null ? "'done',''" : "'err'," + JSONObject.quote(err)) + ")");
             } catch (Throwable e) {

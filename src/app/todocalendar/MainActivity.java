@@ -9,7 +9,10 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.SparseArray;
+import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -47,6 +50,7 @@ public class MainActivity extends Activity {
     private String waiting;          // a request (new task, share...) that came before the page had loaded
     private final SparseArray<Result> results = new SparseArray<>();
     private int nextReq = 100;
+    private static long lostAt;      // when the page last had to be loaded again
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -69,6 +73,14 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 pageReady = true;
                 if (waiting != null) { String w = waiting; waiting = null; send(w); }
+            }
+            /* Android took the page's memory (a big AI model, many open apps): load it again instead of closing the app. */
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                if (v != web) return true;
+                long now = SystemClock.elapsedRealtime(); boolean again = lostAt > 0 && now - lostAt < 30000;
+                lostAt = now;
+                if (again) return false;                // it breaks every time: do not go round in circles
+                closePage(); recreate(); return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -126,6 +138,15 @@ public class MainActivity extends Activity {
     }
     private void send(String open) { js("window.onIntent&&onIntent('" + open + "')"); }
 
+    /* The page of a closed screen must not go on: it would save its old tasks and set its old reminders over the new ones. */
+    private void closePage() {
+        WebView w = web; if (w == null) return;
+        web = null; pageReady = false;
+        if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
+        w.destroy();
+    }
+    @Override protected void onDestroy() { closePage(); Llama.stop(); super.onDestroy(); }
+
     void js(String code) {
         runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
     }
@@ -151,6 +172,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (pageReady) js("window.onAppResume&&onAppResume()"); }
 
     @Override public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
         web.evaluateJavascript("window.onBack ? window.onBack() : false", value -> {
             if (!"true".equals(value)) MainActivity.super.onBackPressed();
         });

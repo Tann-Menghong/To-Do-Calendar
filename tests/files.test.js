@@ -65,9 +65,11 @@ test('backup: settings go in, but never the PIN, the pay or the PC', () => {
 });
 
 test('backup: damaged or unknown settings in a file are left out', () => {
-  const bad = { lang: 'xx', size: 'big', rems: [0, -5], workSched: [[], []], workOff: ['tomorrow'], workLog: { a: 1 }, tpl: [null], allDayTime: '', summary: '25:00', weekStart: '1', accent: null, pcKey: 'k', lock: true, __proto__: { x: 1 }, khNum: true };
+  const bad = { lang: 'xx', size: 'big', rems: [0, -5], workSched: [[], []], workOff: ['tomorrow'], workLog: { a: 1 }, tpl: [null], allDayTime: '', summary: '25:00', weekStart: '1', accent: null, sort: 'size', calMode: 'xyz', pcKey: 'k', lock: true, __proto__: { x: 1 }, khNum: true };
   assert.deepEqual(L.pickSettings(bad), { khNum: true });
   for (const s of [undefined, null, 5, 'x', []]) assert.deepEqual(L.pickSettings(s), {});
+  for (const m of ['month', 'week', 'day', 'agenda', 'year']) assert.equal(L.pickSettings({ calMode: m }).calMode, m);
+  for (const m of ['my', 'time', 'prio', 'name']) assert.equal(L.pickSettings({ sort: m }).sort, m);
   const all = L.migrate({ tasks: [], settings: {} }).settings; assert.deepEqual(L.pickSettings(L.pickSettings(all)), L.pickSettings(all));
 });
 

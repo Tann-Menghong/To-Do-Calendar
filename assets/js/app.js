@@ -838,6 +838,7 @@ function saveEdit(e) {
   let x = ex;
   if (ex) { if (ex.date !== v.date || ex.time !== v.time) ex.snooze = {}; if (ex.date !== v.date || JSON.stringify(ex.repeat) !== JSON.stringify(v.repeat)) delete ex.skip; Object.assign(ex, v); }
   else { x = newTask(v); store.tasks.push(x); }
+  ui.draft.id = x.id;
   const cn = showDay(date) + clashNote(x, date);
   closeSheet(); persist(); renderAll();
   if (ex) withUndo(t('saved') + cn, before); else toast(t('added') + cn);
@@ -1582,6 +1583,9 @@ function goBackTo(name) {
   Object.assign(store, L.goBack(store, j)); persist(); renderAll(); renderSettings();
   withUndo(t('bkDone', { d: I.fDate(name.slice(0, 10), { month: 'short', day: 'numeric' }) }), before);
 }
+/* On the PC: the phone synced with the companion while this page was open. */
+window.onRemote = j => { dropUndo(); Object.assign(store, L.merge(store, j)); ui.heroKey = null; if (!G.mode) renderAll(); };
+const look = async () => { const j = !G.mode && await N.pull(); if (j) window.onRemote(j); };
 async function syncPC(quiet) {
   if (N.isWeb || !S.pcUrl || !S.pcKey) { if (!quiet) toast(t('syncFail', { e: t('pcAddr') })); return; }
   try {
@@ -1851,11 +1855,13 @@ $('#e-subadd').addEventListener('click', addSub);
 $('#e-sub').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSub(); } });
 $('#e-aisteps').addEventListener('click', async () => {
   const title = $('#e-title').value.trim(); if (!title) { toast(t('noTitle')); return; }
-  const b = $('#e-aisteps'); b.disabled = true; b.textContent = t('aiThinking');
+  const b = $('#e-aisteps'), d = ui.draft; b.disabled = true; b.textContent = t('aiThinking');
   try {
-    const st = await window.AI.steps(title, $('#e-notes').value.trim());
-    if (!st.length) toast(t('aiNoTasks'));
-    st.forEach(s => ui.draft.subs.push({ t: s, d: false })); subsHtml(); if (st.length) toast(t('aiStepsAdded', { n: st.length }));
+    const st = (await window.AI.steps(title, $('#e-notes').value.trim())).map(s => ({ t: s, d: false })), x = byId(d.id);
+    const here = ui.draft === d && ui.panel === 'p-edit';                  // the AI takes its time: the form may be closed by now, or show another task
+    if (here) { d.subs.push(...st); subsHtml(); }
+    else if (x) { x.subs.push(...st); x.up = Date.now(); persist(); renderAll(); }        // saved meanwhile: the steps go to that task
+    if (here || x) toast(st.length ? t('aiStepsAdded', { n: st.length }) : t('aiNoTasks'));
   } catch (e) { toast(e.message === t('aiNone') ? e.message : t('aiErr', { e: e.message })); }
   b.disabled = false; b.textContent = t('aiSteps');
 });
@@ -1952,7 +1958,8 @@ if ('IntersectionObserver' in window) {
     if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; autoBackup(); if (ui.page === 'today') goTo(k); renderAll(); syncNative(); }
   }, 1000);
   setInterval(() => { if (!G.mode) renderList(); }, 60000);        // not while a row is being moved
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); look(); } });
+  if (N.isWeb) { window.addEventListener('focus', look); setInterval(() => { if (!document.hidden) look(); }, 20000); }
   if (S.autoSync) syncPC(true);
   if (S.updateCheck && Date.now() - (S.lastUpdateCheck || 0) > 86400000) checkUpdate(false);
   if (store.run && store.run.endAt) focusTick(Date.now());

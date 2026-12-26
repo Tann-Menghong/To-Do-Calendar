@@ -25,20 +25,57 @@ const KEY = 'todo-cal-v2';
 
 const bk = () => { try { return JSON.parse(localStorage.getItem(KEY + '-bk')) || {}; } catch (e) { return {}; } };
 
-let saveTimer = 0, pending = null;
+/* The page on the PC keeps its tasks in the companion's store, which the phone's sync changes too. One save goes out at a time, with the
+   number (rev) of the copy this page had last: if the phone was faster, the companion joins the two and sends them back. What it has not
+   got yet is marked in this browser, so a closed tab or a companion that is not running loses nothing. */
+let rev = 0, sending = false, unsent = null;
+const mark = on => { try { if (on) localStorage.setItem(KEY + '-new', '1'); else localStorage.removeItem(KEY + '-new'); } catch (e) {} };
+async function push() {
+  if (sending) return;
+  sending = true;
+  while (unsent != null) {
+    const body = unsent; unsent = null;
+    try {
+      const r = await fetch('api/data', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-Rev': rev } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); rev = j.rev || 0;
+      if (unsent == null) mark(false);
+      if (j.tasks && root.onRemote) root.onRemote(j);
+    } catch (e) { if (unsent == null) unsent = body; break; }          // goes out with the next change or look
+  }
+  sending = false;
+}
 const N = {
   isApp: !!A, isWeb: web,
   version() { return safe('version') || '2.0.16'; },
 
   async load() {
     if (A) return safe('load') || '';
-    if (web) { try { const r = await fetch('api/data', { cache: 'no-store' }); if (r.ok) return await r.text(); } catch (e) {} }
-    try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; }
+    let mine = ''; try { mine = localStorage.getItem(KEY) || ''; } catch (e) {}
+    if (web) try {
+      const r = await fetch('api/data', { cache: 'no-store' }), text = r.ok ? await r.text() : null;
+      if (text != null) {
+        const j = text ? JSON.parse(text) : {}; rev = j.rev || 0;
+        if (!localStorage.getItem(KEY + '-new') || !mine) return text;
+        return JSON.stringify(j.v === 2 ? root.TL.merge(root.TL.migrate(mine), j) : JSON.parse(mine));       // with what was not sent last time
+      }
+    } catch (e) {}
+    return mine;
   },
   save(json) {
     if (A) return safe('save', json);
     try { localStorage.setItem(KEY, json); } catch (e) {}
-    if (web) { pending = json; clearTimeout(saveTimer); saveTimer = setTimeout(() => { fetch('api/data', { method: 'POST', body: pending, headers: { 'Content-Type': 'application/json' } }).catch(() => {}); }, 400); }
+    if (web) { mark(true); unsent = json; push(); }
+  },
+  /* On the PC: what the phone has synced since the last look, or null. */
+  async pull() {
+    if (!web || sending) return null;
+    if (unsent != null) { push(); return null; }
+    try {
+      const r = await fetch('api/data?rev=' + rev, { cache: 'no-store' }), j = r.ok ? await r.json() : {};
+      if (!j.tasks || j.rev === rev || sending || unsent != null) return null;
+      rev = j.rev; return j;
+    } catch (e) { return null; }
   },
   /* Daily backups: names like 2026-12-23_45 (day_tasks), newest first. */
   backups() {

@@ -643,7 +643,8 @@ function restore(store, j, now = Date.now()) {
 const TAKE = ('lang khNum h24 weekStart holidays lunar theme accent size rems allDayTime snoozeMin summary evening ongoing badge focusWork focusBreak tips smartGuess ' +
   'work workSched workAhead workRemind workLog workHol workOff workOn workWidget workTravel workBreaks tpl planFrom planTo sort calMode').split(' ');
 const isTime = v => v !== '' && validTime(v);
-const SOUND = { lang: v => v === 'en' || v === 'km', size: v => v >= 80 && v <= 200, allDayTime: isTime, planFrom: isTime, planTo: isTime, summary: validTime, evening: validTime,
+const oneOf = (...ok) => v => ok.includes(v);
+const SOUND = { lang: oneOf('en', 'km'), sort: oneOf('my', 'time', 'prio', 'name'), calMode: oneOf('month', 'week', 'day', 'agenda', 'year'), size: v => v >= 80 && v <= 200, allDayTime: isTime, planFrom: isTime, planTo: isTime, summary: validTime, evening: validTime,
   rems: v => v.every(m => m >= 0), workOff: v => v.every(validKey), workOn: v => v.every(validKey), tpl: v => v.every(x => x && x.id && typeof x.title === 'string'),
   workSched: v => v.length === 7 && v.every(d => Array.isArray(d) && d.every(p => Array.isArray(p) && isTime(p[0]) && isTime(p[1]))),
   workLog: v => Object.entries(v).every(([k, d]) => validKey(k) && d && typeof d === 'object') };

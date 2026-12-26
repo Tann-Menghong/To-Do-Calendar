@@ -5,8 +5,9 @@
 - Copies a small Ollama model to the phone: GET /api/model?name=...
 - Syncs tasks between phone and PC:       POST /api/sync
 
-Phone requests must carry the key shown at start-up in the X-Key header. Requests from this PC
-itself (localhost) need no key. Ollama stays on localhost: the phone never reaches it directly.
+Phone requests must carry the key shown at start-up in the X-Key header. The app's own page on this PC
+(localhost) needs no key; other web pages that are open on this PC get nothing. Ollama stays on
+localhost: the phone never reaches it directly.
 
 Usage:  python server.py [--host 0.0.0.0] [--port 8787]
 """
@@ -157,6 +158,11 @@ def phone_models():
 
 
 # ---------- stored tasks ----------
+def revision(store):
+    rev = store.get('rev') if isinstance(store, dict) else 0
+    return rev if isinstance(rev, int) else 0
+
+
 def read_store():
     try:
         return json.loads((DATA / 'store.json').read_text('utf-8'))
@@ -165,7 +171,9 @@ def read_store():
 
 
 def write_store(obj):
+    """Every save gets the next number ("rev"): the page on this PC sees by it that the phone has synced."""
     DATA.mkdir(exist_ok=True)
+    obj['rev'] = revision(obj) + 1
     tmp = DATA / 'store.json.tmp'
     tmp.write_text(json.dumps(obj, ensure_ascii=False), 'utf-8')
     os.replace(tmp, DATA / 'store.json')
@@ -195,22 +203,44 @@ def merge_gone(*maps):
     return out
 
 
+def join(store, incoming):
+    """Two copies in one: the newer version of each item, without what was deleted for good."""
+    out = {k: merge_by_id(store.get(k), incoming.get(k)) for k in ('tasks', 'cats', 'focus')}
+    now = time.time() * 1000
+    cut = now - 30 * 86400_000
+    old = [t for t in out['tasks'] if t.get('deleted') and t['deleted'] <= cut]
+    gone = merge_gone(store.get('gone'), incoming.get('gone'), {t['id']: max(t['deleted'], t.get('up') or 0) for t in old})
+    for k in ('tasks', 'cats'):
+        out[k] = [x for x in out[k] if not (x['id'] in gone and gone[x['id']] >= (x.get('up') or 0))]
+    out['gone'] = {k: at for k, at in gone.items() if now - at < 400 * 86400_000}
+    return out
+
+
+def usable(store):
+    return isinstance(store, dict) and store.get('v') == 2
+
+
 def sync(incoming):
+    """The phone sends its tasks and gets both copies back."""
     with lock:
         store = read_store()
-        if not isinstance(store, dict) or store.get('v') != 2:
+        if not usable(store):
             store = {'v': 2, 'tasks': [], 'cats': [], 'focus': [], 'settings': {}}
-        for k in ('tasks', 'cats', 'focus'):
-            store[k] = merge_by_id(store.get(k), incoming.get(k))
-        now = time.time() * 1000
-        cut = now - 30 * 86400_000
-        old = [t for t in store['tasks'] if t.get('deleted') and t['deleted'] <= cut]
-        gone = merge_gone(store.get('gone'), incoming.get('gone'), {t['id']: max(t['deleted'], t.get('up') or 0) for t in old})
-        for k in ('tasks', 'cats'):
-            store[k] = [x for x in store[k] if not (x['id'] in gone and gone[x['id']] >= (x.get('up') or 0))]
-        store['gone'] = {k: at for k, at in gone.items() if now - at < 400 * 86400_000}
-        write_store(store)
-        return {k: store[k] for k in ('tasks', 'cats', 'focus', 'gone')}
+        both = join(store, incoming)
+        if any(store.get(k) != both[k] for k in both):
+            store.update(both)
+            write_store(store)
+        return both
+
+
+def save_page(obj, rev):
+    """The page on this PC saves its whole copy. If the phone synced since that page looked (another rev), both are joined and sent back."""
+    with lock:
+        store = read_store()
+        both = join(store, obj) if usable(store) and revision(store) != rev else {}
+        obj.update(both, rev=revision(store))
+        write_store(obj)
+        return dict(both, ok=True, rev=obj['rev'])
 
 
 # ---------- HTTP ----------
@@ -223,7 +253,18 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write('%s %s\n' % (self.address_string(), fmt % args))
 
     def local(self):
-        return self.client_address[0] in ('127.0.0.1', '::1')
+        """The app's page on this PC, or a program here. Any other web page that is open on this PC can send requests to
+        localhost too: the browser then names that page in Origin, or the address it was reached by in Host."""
+        origin = self.headers.get('Origin')
+        return (self.client_address[0] in ('127.0.0.1', '::1') and self.own('http://' + self.headers.get('Host', ''))
+                and (origin is None or self.own(origin)))
+
+    def own(self, address):
+        try:
+            u = urlparse(address)
+            return u.hostname in ('localhost', '127.0.0.1', '::1') and (u.port or 80) == self.server.server_port
+        except ValueError:
+            return False
 
     def authed(self):
         if self.local():
@@ -271,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/data':
                 with lock:
                     s = read_store()
+                if s is not None and parse_qs(u.query).get('rev') == [str(revision(s))]:
+                    return self.send(200, {'rev': revision(s)})     # the page already has this copy
                 return self.send(200, s if s is not None else b'')
             if u.path == '/api/model':
                 return self.model(parse_qs(u.query).get('name', [''])[0])
@@ -279,22 +322,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        try:
+            raw = self.body()       # read in any case: what is left unread would be taken for the next request
+        except ValueError:
+            self.close_connection = True
+            return self.send(413, {'error': 'too large'})
         if not self.authed():
             return self.send(401, {'error': 'wrong key'})
-        try:
-            raw = self.body()
-        except ValueError:
-            return self.send(413, {'error': 'too large'})
         if u.path == '/api/data':
             if not self.local():
                 return self.send(403, {'error': 'only from this PC'})
             try:
                 obj = json.loads(raw)
             except ValueError:
+                obj = None
+            if not isinstance(obj, dict):
                 return self.send(400, {'error': 'bad json'})
-            with lock:
-                write_store(obj)
-            return self.send(200, {'ok': True})
+            rev = self.headers.get('X-Rev', '')
+            return self.send(200, save_page(obj, int(rev) if rev.isdecimal() else None))
         if u.path == '/api/sync':
             try:
                 obj = json.loads(raw)
@@ -344,8 +389,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(b'%x\r\n%s\r\n' % (len(line), line))
                     self.wfile.flush()
             self.wfile.write(b'0\r\n\r\n')
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except ConnectionError:         # Stop was pressed, or the phone went away: Ollama stops too
+            self.close_connection = True
 
     def model(self, name):
         m = next((x for x in phone_models() if x['name'] == name), None)
@@ -366,8 +411,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not b:
                         break
                     self.wfile.write(b)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except ConnectionError:
+            self.close_connection = True
 
     def static(self, path):
         if path in ('', '/'):
