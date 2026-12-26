@@ -89,6 +89,9 @@ const N = {
     try { localStorage.setItem(KEY + '-bk', JSON.stringify(m)); } catch (e) {}
   },
   backupRead(name) { return A ? safe('backupRead', name) || '' : bk()[name] || ''; },
+  /* What was typed but not saved when the app went to the background ('' = nothing). */
+  keepDraft(json) { if (A) { safe('keepDraft', json); return; } try { if (json) localStorage.setItem(KEY + '-draft', json); else localStorage.removeItem(KEY + '-draft'); } catch (e) {} },
+  takeDraft() { if (A) return safe('takeDraft') || ''; try { const s = localStorage.getItem(KEY + '-draft') || ''; localStorage.removeItem(KEY + '-draft'); return s; } catch (e) { return ''; } },
   takeInbox() { try { return JSON.parse(safe('takeInbox') || '[]'); } catch (e) { return []; } },
   takeShared() { return A ? String(safe('takeShared') || '') : ''; },
 

@@ -86,6 +86,13 @@ final class Bridge {
         String day = name.substring(0, name.indexOf('_') + 1); int n = 0;
         for (String o : bkNames()) if (!o.equals(name) && (o.startsWith(day) || ++n >= 8)) new java.io.File(bkDir(), o + ".json").delete();
     }
+    /* A form that was open and not saved when the app went to the background. */
+    private SharedPreferences draft() { return ctx.getSharedPreferences("draft", Context.MODE_PRIVATE); }
+    @JavascriptInterface public void keepDraft(String json) {
+        if (json != null && !json.isEmpty()) draft().edit().putString("form", json).commit();
+        else if (draft().contains("form")) draft().edit().remove("form").commit();
+    }
+    @JavascriptInterface public String takeDraft() { String s = draft().getString("form", ""); keepDraft(""); return s; }
     @JavascriptInterface public String takeInbox() { return ReminderReceiver.takeInbox(ctx); }
     @JavascriptInterface public String takeShared() { return MainActivity.takeShared(); }
 

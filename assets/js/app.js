@@ -704,6 +704,24 @@ function openPanel(id) {
 function closeSheet() {
   if (ui.panel === 'p-ai' && window.AI.isBusy()) window.AI.stop();
   $('#sheet').hidden = true; ui.panel = null; ui.editing = null;
+  const n = ui.next; ui.next = null; if (n) setTimeout(() => window.onIntent(n));       // what was tapped while a form was open
+}
+/* Closed by the person: X, Cancel, Back or a tap beside the form. What was typed can come back. */
+function dismiss() {
+  const f = typed() && formState(); closeSheet();
+  if (f) toast(t('notSaved'), () => bringBack(f));
+}
+/* The open form with everything in it, for Undo and for when Android closes the app meanwhile. */
+function formState() {
+  if (ui.panel === 'p-paste') return { paste: $('#pt-in').value };
+  return { id: ui.editing, occ: ui.occ, draft: ui.draft, v: Object.fromEntries(formFields().map(e => [e.id, e.type === 'checkbox' ? e.checked : e.value])) };
+}
+function bringBack(f) {
+  if (f.paste) return openPaste(f.paste);
+  const x = byId(f.id); openEdit(x && !x.deleted ? x : null, f.occ);
+  ui.draft = f.draft; kindUi(); remChips(ui.draft.rems); dayChips(ui.draft.days); subsHtml(); starUi();
+  formFields().forEach(e => { if (e.id in f.v) { if (e.type === 'checkbox') e.checked = f.v[e.id]; else e.value = f.v[e.id]; } });
+  dateUi(); repUi(); linksUi();
 }
 
 /* edit */
@@ -805,12 +823,20 @@ function openEdit(x, k, kind) {
 /* The day that is meant when x was opened on day k: a repeating task does not fall on every day. */
 const occOf = (x, k) => !x.repeat || x.doneOn[k] || L.occursOn(x, k) ? k : L.showOcc(x, Date.now()) || x.date;
 /* Is something typed in the open form that is not saved yet? */
+const formFields = () => $$('#p-edit input[id], #p-edit select[id], #p-edit textarea[id]');
 const formKey = () => JSON.stringify([ui.draft, ...$$('#p-edit input, #p-edit select, #p-edit textarea').map(e => e.type === 'checkbox' ? e.checked : e.value)]);
 const unsaved = () => ui.panel === 'p-edit' ? formKey() !== ui.clean : ui.panel === 'p-paste' && !!$('#pt-in').value.trim();
-/* A tap on a reminder, the countdown or a task on the widget: "id@day". What you are typing is not thrown away for it. */
+/* The same, but a new task that has no text yet is no loss. */
+const typed = () => unsaved() && (ui.panel !== 'p-edit' || !!ui.editing || ui.draft.subs.length > 0 || ['#e-title', '#e-notes', '#e-sub'].some(s => !!$(s).value.trim()));
+/* A button in the form that leads somewhere else: what was typed is saved first. */
+const leave = go => () => {
+  const x = byId(ui.editing), k = ui.occ; if (!x) return;
+  if (unsaved()) { saveEdit(new Event('submit')); if (ui.panel) return; }          // it can't be saved yet (no title): the form stays open
+  ui.editing = x.id; ui.occ = k; go(x, k);
+};
+/* A tap on a reminder, the countdown or a task on the widget: "id@day". */
 function openFrom(ref) {
   const at = ref.lastIndexOf('@'), x = byId(ref.slice(0, at)), k = ref.slice(at + 1);
-  if (unsaved()) { if (!x || ui.editing !== x.id) toast(t('saveFirst')); return; }
   if (x && !x.deleted) return openEdit(x, L.validKey(k) ? k : x.date);
   closeSheet(); setPage('today'); toast(t('taskGone'));
 }
@@ -1825,8 +1851,8 @@ $('#b-set').addEventListener('click', openSettings);
 $('#b-stats').addEventListener('click', openStats);
 $('#b-ai').addEventListener('click', () => { openPanel('p-ai'); window.AI.open(); });
 $('#upd-x').addEventListener('click', () => { $('#upd').hidden = true; });
-$('#scrim').addEventListener('click', closeSheet);
-$('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
+$('#scrim').addEventListener('click', dismiss);
+$('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) dismiss(); });
 $('#undo').addEventListener('click', () => { const f = ui.undo; $('#toast').hidden = true; ui.undo = null; if (f) f(); });
 
 /* edit sheet controls */
@@ -1867,21 +1893,17 @@ $('#e-aisteps').addEventListener('click', async () => {
 });
 $('#e-savetpl').addEventListener('click', saveTpl);
 $('#e-tpls').addEventListener('click', e => { const b = e.target.closest('[data-tpl]'); if (!b) return; const x = (S.tpl || []).find(v => v.id === b.dataset.tpl); if (x) { fillEdit(x); N.vibrate(10); } });
-$('#e-skip').addEventListener('click', e => { const x = byId(ui.editing), k = e.currentTarget.dataset.k; closeSheet(); if (x && k) skipOne(x, k); });
+$('#e-skip').addEventListener('click', leave(x => { const k = $('#e-skip').dataset.k; closeSheet(); if (k && L.occursOn(x, k)) skipOne(x, k); }));
 $('#e-del').addEventListener('click', () => { const x = byId(ui.editing); closeSheet(); if (x) trashTask(x); });
-$('#e-done').addEventListener('click', () => {
-  const x = byId(ui.editing); if (!x) return;
-  const k = ui.occ; if (unsaved()) { saveEdit(new Event('submit')); if (ui.panel) return; }         // nothing to save it under yet: the form stays open
-  const d = occOf(x, k); closeSheet(); toggle({ t: x, k: d, done: L.isDone(x, d) });
-});
-$('#e-dup').addEventListener('click', duplicate);
+$('#e-done').addEventListener('click', leave((x, k) => { const d = occOf(x, k); closeSheet(); toggle({ t: x, k: d, done: L.isDone(x, d) }); }));
+$('#e-dup').addEventListener('click', leave(duplicate));
 $('#e-share').addEventListener('click', shareTask);
-$('#e-later').addEventListener('click', () => openPanel('p-later'));
-$('#e-focus').addEventListener('click', () => { const x = byId(ui.editing); openFocus(x); });
+$('#e-later').addEventListener('click', leave(() => openPanel('p-later')));
+$('#e-focus').addEventListener('click', leave(openFocus));
 $('#p-later').addEventListener('click', e => { const b = e.target.closest('[data-snz]'); if (b) snooze(b.dataset.snz); });
 $('#f-go').addEventListener('click', focusGo);
 $('#f-stop').addEventListener('click', focusStop);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) dismiss(); });
 
 /* Android hooks */
 window.onBack = () => {
@@ -1889,16 +1911,29 @@ window.onBack = () => {
   if (!$('#lock').hidden) { $('#lock').hidden = true; return true; }
   if (!$('#ob').hidden) { obDone(); return true; }
   if (!$('#sheet').hidden && ui.panel === 'p-set' && ui.sp) { ui.sp = ''; renderSettings(); $('#p-set').scrollTop = 0; return true; }
-  if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (!$('#sheet').hidden) { dismiss(); return true; }
   if (ui.select) { endSelect(); return true; }
   if (ui.page !== 'today') { setPage('today'); return true; }
   return false;
 };
 /* The notification shade closed: Done or Snooze may have been tapped there while the app stayed open. */
 window.onAppFocus = () => { if (ui.ready && !G.mode && applyInbox()) { ui.heroKey = null; renderAll(); } };
-window.onAppPause = () => { ui.awayAt = Date.now(); };
+/* Android may close the app while you look something up in another one: what is typed so far is kept, and is back at the next start. */
+function keepDraft() {
+  if (!ui.ready) return;
+  const f = typed() ? formState() : null, qa = $('#qa-in').value.trim();
+  N.keepDraft(f || qa ? JSON.stringify({ at: Date.now(), f, qa }) : '');
+}
+function takeDraft() {
+  let d; try { d = JSON.parse(N.takeDraft()); } catch (e) { }
+  if (!d || !(Date.now() - d.at < 86400000)) return;
+  if (d.qa) { $('#qa-in').value = d.qa; quickPreview(); }
+  if (d.f) { bringBack(d.f); toast(t('draftBack')); }
+}
+window.onAppPause = () => { ui.awayAt = Date.now(); keepDraft(); };
 window.onAppResume = () => {
   if (!store) return;
+  N.keepDraft('');                    // still running: the form is open as it was
   delete sent.rem;                    // exact alarms may have been allowed meanwhile: hand the reminders over again (only changes cost time)
   applyInbox();
   if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
@@ -1908,6 +1943,10 @@ window.onAppResume = () => {
 };
 window.onIntent = what => {
   if (!ui.ready) { ui.wait = what; return; }       // still starting: done at the end of boot
+  if (typed()) {                                   // what you are typing is not thrown away: this comes after it
+    if (!ui.editing || !what.startsWith('task:' + ui.editing + '@')) { ui.next = what; toast(t('saveFirst')); }
+    return;
+  }
   if (what === 'add') openEdit(null, L.todayKey());
   else if (what === 'today') { closeSheet(); setPage('today'); }
   else if (what === 'ai') { openPanel('p-ai'); window.AI.open(); }
@@ -1959,10 +1998,11 @@ if ('IntersectionObserver' in window) {
   }, 1000);
   setInterval(() => { if (!G.mode) renderList(); }, 60000);        // not while a row is being moved
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); look(); } });
+  if (!N.isApp) document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); else N.keepDraft(''); });
   if (N.isWeb) { window.addEventListener('focus', look); setInterval(() => { if (!document.hidden) look(); }, 20000); }
   if (S.autoSync) syncPC(true);
   if (S.updateCheck && Date.now() - (S.lastUpdateCheck || 0) > 86400000) checkUpdate(false);
   if (store.run && store.run.endAt) focusTick(Date.now());
-  const i = new URLSearchParams(location.search).get('open') || ui.wait; ui.ready = true; if (i) window.onIntent(i);
+  const i = new URLSearchParams(location.search).get('open') || ui.wait; ui.ready = true; takeDraft(); if (i) window.onIntent(i);
 })();
 }

@@ -83,6 +83,7 @@ const D = {
   lastSync: ['Last sync: {t}', 'សមកាលកម្មចុងក្រោយ៖ {t}'], never: ['never', 'មិនទាន់'], synced: ['Synced with PC', 'បានធ្វើសមកាលកម្ម'], syncFail: ["Sync failed: {e}", 'សមកាលកម្មបរាជ័យ៖ {e}'],
   sData: ['Your data', 'ទិន្នន័យរបស់អ្នក'], backup: ['Back up to a file', 'បម្រុងទុកជាឯកសារ'], restore: ['Restore from a backup', 'ស្តារពីឯកសារបម្រុង'],
   taskGone: ['That task is no longer here', 'ការងារនោះលែងមានទៀតហើយ'], saveFirst: ['Save or cancel this one first', 'សូមរក្សាទុក ឬបោះបង់ការងារនេះសិន'],
+  notSaved: ['Closed without saving', 'បានបិទដោយមិនបានរក្សាទុក'], draftBack: ['You had not saved this yet', 'អ្នកមិនទាន់បានរក្សាទុកនេះទេ'],
   exportCsv: ['Export as a spreadsheet (CSV)', 'នាំចេញជាតារាង (CSV)'], exportIcs: ['Export as a calendar (.ics)', 'នាំចេញជាប្រតិទិន (.ics)'],
   icsNote: ['The calendar file has your open tasks and countdowns, with repeats and reminders. To put it into Google Calendar, use a computer: Settings → Import & export.', 'ឯកសារប្រតិទិនមានការងារដែលនៅសល់ និងការរាប់ថយក្រោយ ព្រមទាំងការធ្វើម្តងទៀត និងការរំលឹក។ ដើម្បីដាក់ចូល Google Calendar សូមប្រើកុំព្យូទ័រ៖ Settings → Import & export។'],
   icsSaved: ['Saved {n} tasks and countdowns', 'បានរក្សាទុកការងារ និងការរាប់ថយក្រោយ {n}'],
