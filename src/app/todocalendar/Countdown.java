@@ -11,6 +11,13 @@ import android.content.Intent;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+
 /** The live countdown in the notification bar, and the overdue count on the app icon. */
 final class Countdown {
     static final String CH = "countdown", CH_BADGE = "badge";
@@ -26,6 +33,27 @@ final class Countdown {
         return null;
     }
 
+    /**
+     * Whole days in place of the running clock, or null for the clock. For an item two or more days away; for a countdown without a
+     * time ("day") also "Tomorrow" and "Today". up: it counts up from "start". This text changes at midnight, or for up at the time of the start.
+     */
+    static String days(JSONObject words, JSONObject o, boolean up) {
+        if (words == null) return null;
+        ZoneId z = ZoneId.systemDefault();
+        if (up) {
+            long n = ChronoUnit.DAYS.between(Instant.ofEpochMilli(o.optLong("start")).atZone(z).toLocalDateTime(), LocalDateTime.now(z));
+            return n < 1 ? null : count(words, n);
+        }
+        long n = ChronoUnit.DAYS.between(LocalDate.now(z), Instant.ofEpochMilli(o.optLong("at")).atZone(z).toLocalDate());
+        if (n > 1) return count(words, n);
+        return !o.optBoolean("day") ? null : words.optString(n == 1 ? "tomorrow" : "today");
+    }
+    private static String count(JSONObject words, long n) {
+        StringBuilder s = new StringBuilder(String.format(Locale.US, "%,d", n));
+        if (words.optBoolean("kh")) for (int k = 0; k < s.length(); k++) if (Character.isDigit(s.charAt(k))) s.setCharAt(k, (char) (s.charAt(k) - '0' + 0x17E0));
+        return words.optString(n == 1 ? "day" : "days", "{n}").replace("{n}", s);
+    }
+
     static void refresh(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         JSONArray list;
@@ -36,10 +64,11 @@ final class Countdown {
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         long at = o.optLong("at");
+        String days = days(WidgetProvider.stored(c).optJSONObject("count"), o, false);
         Notification n = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.ic_notif).setColor(0xFFD63A22)
                 .setContentTitle(o.optString("title")).setContentText(o.optString("when"))
-                .setWhen(at).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                .setWhen(at).setShowWhen(days == null).setUsesChronometer(days == null).setChronometerCountDown(days == null).setSubText(days)
                 .setOngoing(true).setOnlyAlertOnce(true)
                 .setContentIntent(MainActivity.tap(c, 5, null, o))
                 .build();

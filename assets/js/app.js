@@ -55,10 +55,28 @@ function pill(ms) {
   const v = d ? `${n(d)}d ${n(h)}h` : h ? `${n(h)}h ${n(m)}m` : m ? `${n(m)}m ${n(String(x).padStart(2, '0'))}s` : `${n(x)}s`;
   return S.lang === 'km' ? v.replace(/d/g, 'ថ').replace(/h/g, 'ម').replace(/m/g, 'ន').replace(/s/g, 'វ') : v;
 }
-/* How long ago a countdown ended: "3h 5m ago", "Yesterday", "12 days ago". */
-const agoText = (k, ms, now) => { const d = L.dayDiff(k, L.todayKey(now)); return d > 1 ? t('daysAgo', { n: d }) : d === 1 ? t('yesterdayW') : t('ago', { t: pill(ms) }); };
-const whenText = i => I.fDate(i.k, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + I.fTime(i.t.time);
-const remText = (x, k) => (x.time ? t('remDue', { t: I.fTime(x.time) }) : t('allDay')) + ' · ' + I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' });
+const thousand = n => String(n).replace(/\B(?=(\d{3})+$)/g, ','), daysText = n => t(n === 1 ? 'uDay1' : 'uDays', { n: thousand(n) });
+/* What a countdown says: "3d 4h" to a time, whole days to a day. After it: how long ago that was or, when it counts up, the days since. */
+function evText(x, k, now) {
+  const at = L.startAt(x, k), d = L.dayDiff(L.todayKey(now), k);
+  if (x.time && at >= now) return pill(at - now);
+  if (d > 0) return d === 1 ? t('tomorrowW') : daysText(d);
+  if (!x.time && !d) return t('today');
+  if (L.countsUp(x)) { const e = L.elapsed(at, now); return e.days ? daysText(e.days) : pill(e.rest); }
+  return !d ? t('ago', { t: pill(now - at) }) : d === -1 ? t('yesterdayW') : t('daysAgo', { n: thousand(-d) });
+}
+const yearsText = n => t(n === 1 ? 'nYear1' : 'nYears', { n }), LD = { weekday: 'long', month: 'short', day: 'numeric' };
+const ageText = (x, k) => { const n = L.yearsOn(x, k); return n ? ' · ' + yearsText(n) : ''; };
+/* "3 years, 4 months" or "4 months, 17 days"; nothing in the first month, when the days say it all. */
+function spanText(a, b) {
+  const s = L.span(a, b), mo = s.m ? t(s.m === 1 ? 'nMonth1' : 'nMonths', { n: s.m }) : '', w = s.y ? [yearsText(s.y), mo] : s.m ? [mo, s.d ? daysText(s.d) : ''] : [];
+  return w.filter(Boolean).join(S.lang === 'km' ? ' ' : ', ');
+}
+const sinceText = (x, o) => t('sinceD', { d: I.fDate(x.date, o, true) });
+/* The countdowns that count up now, the latest first. */
+const counting = now => live().filter(x => L.countsUp(x) && L.dueAt(x, x.date) < now).map(x => mk(x, x.date)).sort((a, b) => b.due - a.due);
+const whenText = i => I.fDate(i.k, LD, true) + ' · ' + I.fTime(i.t.time) + ageText(i.t, i.k);
+const remText = (x, k) => (x.time ? t('remDue', { t: I.fTime(x.time) }) : t('allDay')) + ' · ' + I.fDate(k, LD, true) + ageText(x, k);
 const clock = ms => { const d = new Date(ms); return I.fTime(L.pad(d.getHours()) + ':' + L.pad(d.getMinutes())); };
 const workText = (kind, p, next) => ({
   start: { title: t('wRemIn'), text: t('wRemInT', { t: clock(p.start) }) },
@@ -95,14 +113,14 @@ function doSyncNative(now) {
   if (N.isApp || N.bell.state() === 'on') once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400), open: L.reminded(store, now),
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
   if (!N.isApp) { once('badge', late, N.setBadge); return; }
-  const up = L.upcoming(store.tasks, now, 7).slice(0, 60).map(i => ({ id: i.t.id, occ: i.k, title: i.t.title, at: i.due, when: whenText(i) }));
+  const up = L.upcoming(store.tasks, now, 7).slice(0, 60).map(i => ({ id: i.t.id, occ: i.k, title: i.t.title, at: i.due, when: whenText(i), ...(i.t.kind === 'event' && !i.t.time ? { day: true } : {}) }));
+  const count = { today: t('today'), tomorrow: t('tomorrowW'), day: t('uDay1'), days: t('uDays'), kh: !!S.khNum };        // Java puts in the number: it changes at midnight
   if (S.work && S.workWidget !== false) {
     const wt = { go: 'wmGo', start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
     const marks = L.workMarks(S, now, 7).map(m => ({ title: '💼 ' + t(wt[m.kind]), at: m.at,
       when: (m.k === today ? '' : I.fDate(m.k, { weekday: 'short' }) + ' · ') + clock(m.at) }));
     up.push(...marks); up.sort((a, b) => a.at - b.at); up.length = Math.min(up.length, 60);
   }
-  once('cd', S.ongoing ? up : [], N.setCountdown);
   // the widget gets a week of days, so it is right each morning without opening the app
   const days = [0, 1, 2, 3, 4, 5, 6].map(j => {
     const k = L.addDays(today, j), list = L.lateList(store.tasks, j ? L.pk(k).getTime() : now), row = (i, late) => Object.assign({ id: i.t.id, occ: i.k, key: i.key, title: i.t.title,
@@ -112,8 +130,10 @@ function doSyncNative(now) {
   });
   const h = heroItem(now);
   const ac = ACCENTS[S.accent] || ACCENTS.vermilion;
-  once('widget', { label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { id: h.t.id, occ: h.k, title: h.t.title, at: h.due, when: whenText(h) } : null,
+  once('widget', { label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { id: h.t.id, occ: h.k, title: h.t.title, at: h.due, when: whenText(h), ...(h.t.kind === 'event' && !h.t.time ? { day: true } : {}),
+      ...(L.countsUp(h.t) ? { start: L.startAt(h.t, h.k), since: sinceText(h.t, LD), up: t('sinceW') } : {}) } : null, count,
     up: up.slice(0, 40), days, clear: t('eDay'), badge: !!S.badge, color: ac[0] }, N.setWidget);
+  once('cd', S.ongoing ? up : [], N.setCountdown);                    // after the widget: the notification uses its words
   once('months', monthData(today), N.setMonths);
   once('badge', [S.badge ? late : 0, t('overdueN', { n: late })], b => N.setBadge(b[0], b[1]));
 }
@@ -187,28 +207,28 @@ function applyText() {
 
 /* ---------- hero countdown ---------- */
 function heroItem(now, up = L.upcoming(store.tasks, now, 1)) {
-  return up.find(i => i.t.pin) || up.find(i => i.t.kind !== 'event') || up[0] || null;
+  return up.find(i => i.t.pin) || counting(now).find(i => i.t.pin) || up.find(i => i.t.kind !== 'event') || up[0] || null;
 }
 function renderHero(now) {
-  const up = L.upcoming(store.tasks, now, 1), h = heroItem(now, up), k = h ? h.key + h.t.title + h.t.time + h.t.pin : '';
+  const up = L.upcoming(store.tasks, now, 1), h = heroItem(now, up), ev = h && h.t.kind === 'event', at = !h ? 0 : ev ? L.startAt(h.t, h.k) : h.due, since = !!h && h.due < now;
+  const today = L.todayKey(now), onDay = ev && !since && at <= now, k = h ? [h.key, h.t.title, h.t.time, h.t.pin, h.t.date, since, onDay, today].join() : '';
   if (k !== ui.heroKey) {
-    ui.heroKey = k; ui.heroDue = h ? h.due : 0;
-    $('#h-lab').textContent = h ? (h.t.pin ? t('pinned') : t('nextUp')) : t('nothingUp');
+    ui.heroKey = k; ui.heroDue = since ? 0 : at; ui.heroDay = ev && !h.t.time;
+    $('#h-lab').textContent = h ? t(since ? 'sinceW' : h.t.pin ? 'pinned' : 'nextUp') : t('nothingUp');
     $('#h-title').textContent = h ? h.t.title : t('allClear');
-    $('#h-when').textContent = h ? whenText(h) : t('addHint');
-    $('#nu').classList.toggle('none', !h);
+    $('#h-when').textContent = !h ? t('addHint') : since ? [sinceText(h.t, LD), spanText(h.k, today)].filter(Boolean).join(' · ') : whenText(h);
+    $('#nu').classList.toggle('none', !h); $('#nu').classList.toggle('onday', !!onDay);
   }
-  const evs = up.filter(i => i.t.kind === 'event' && (!h || i.key !== h.key)).slice(0, 10), ek = JSON.stringify(evs.map(i => [i.key, i.due, i.t.title]));
+  const evs = [...up.filter(i => i.t.kind === 'event').slice(0, 10), ...counting(now).slice(0, 5)].filter(i => !h || i.key !== h.key), ek = JSON.stringify(evs.map(i => [i.key, i.due, i.t.title]));
   if (ek !== ui.evsKey) {
     ui.evsKey = ek;
-    $('#evs').innerHTML = evs.map(i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><b class="num" data-due="${i.due}"></b><span>${esc(i.t.title)}</span></button>`).join('');
+    $('#evs').innerHTML = evs.map(i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><b class="num"></b><span>${esc(i.t.title)}</span></button>`).join('');
   }
-  const ms = h ? Math.max(0, h.due - now) : 0, s = Math.floor(ms / 1000);
+  const e = since ? L.elapsed(at, now) : null, s = Math.floor((e ? e.rest : Math.max(0, at - now)) / 1000), dd = (e ? e.days : 0) + Math.floor(s / 86400);
   const p = n => I.num(String(n).padStart(2, '0'));
-  $('#cd-d').textContent = p(Math.floor(s / 86400)); $('#cd-h').textContent = p(Math.floor(s % 86400 / 3600));
+  $('#nu .cd').classList.toggle('far', dd > 999); $('#cd-d').textContent = dd > 999 ? I.num(thousand(dd)) : p(dd); $('#cd-h').textContent = p(Math.floor(s % 86400 / 3600));
   $('#cd-m').textContent = p(Math.floor(s % 3600 / 60)); $('#cd-s').textContent = p(s % 60);
-  for (const b of $$('#evs b')) b.textContent = pill(+b.dataset.due - now);
-  const today = L.todayKey(now);
+  for (const b of $$('#evs button')) { const x = byId(b.dataset.id); if (x) b.firstChild.textContent = (L.countsUp(x) && L.dueAt(x, x.date) < now ? '+' : '') + evText(x, b.dataset.k, now); }
   const todayN = L.instances(store.tasks, today, today).filter(i => !i.done && i.t.kind !== 'event').length, lateN = L.lateList(store.tasks, now).length;
   const html = (todayN ? `<span>${esc(t('leftToday', { n: todayN }))}</span>` : '') + (lateN ? `<span class="lt">${esc(t('overdueN', { n: lateN }))}</span>` : '');
   if ($('#h-sum').innerHTML !== html) $('#h-sum').innerHTML = html;
@@ -581,9 +601,9 @@ function listItems(now) {
 function rowHtml(i, now) {
   const x = i.t, ev = x.kind === 'event', late = L.isLate(i, now), c = catOf(x.cat);
   const missed = !i.done && !ev && x.repeat && i.due < now && !late;
-  const meta = !i.k ? [] : [ui.view === 'day' && i.k === ui.sel ? I.fTime(x.time) : I.fDate(i.k) + (x.time ? ' · ' + I.fTime(x.time) : '')];
+  const up = ev && L.countsUp(x) && i.due < now, meta = !i.k ? [] : up ? [sinceText(x), spanText(i.k, L.todayKey(now))].filter(Boolean) : [ui.view === 'day' && i.k === ui.sel ? I.fTime(x.time) : I.fDate(i.k) + (x.time ? ' · ' + I.fTime(x.time) : '')];
   if (x.est) meta.push('⏱ ' + estText(x.est));
-  if (x.repeat) { meta.push(I.repeatLabel(x.repeat)); const s = ev ? 0 : L.habitStreak(x, L.todayKey(now)); if (s >= 2) meta.push('🔥 ' + I.num(s)); }
+  if (x.repeat) { meta.push(I.repeatLabel(x.repeat)); const s = ev ? 0 : L.habitStreak(x, L.todayKey(now)); if (s >= 2) meta.push('🔥 ' + I.num(s)); if (L.yearsOn(x, i.k)) meta.push(yearsText(L.yearsOn(x, i.k))); }
   if (x.notes) meta.push(x.notes.split('\n')[0].slice(0, 60));
   const open = !i.done && x.subs.length > 0 && !ui.select && (ui.paper || ui.subs.has(x.id) !== onTasks());   // steps show on Tasks, fold on other pages; a tap flips it
   const steps = x.subs.length ? `<button class="stp num" data-steps aria-expanded="${open}" aria-label="${esc(t('fSubs'))}">${esc(I.num(x.subs.filter(s => s.d).length) + '/' + I.num(x.subs.length))}<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>` : '';
@@ -597,9 +617,9 @@ function rowHtml(i, now) {
 const GROUPS = { late: 'tLate', today: 'today', tomorrow: 'tomorrowW', week: 'gWeek', later: 'gLater', none: 'noDate' };
 function rowsHtml(items, now) {
   if (ui.view === 'events') {                                      // what is coming, then what has passed (the latest first)
-    const past = items.filter(i => i.due < now), next = items.filter(i => i.due >= now), row = i => rowHtml(i, now);
-    if (S.sort !== 'name' && S.sort !== 'prio') past.reverse();
-    return next.map(row).join('') + (past.length ? `<li class="gh none">${esc(t('pastW'))}</li>` + past.map(row).join('') : '');
+    const old = items.filter(i => i.due < now); if (S.sort !== 'name' && S.sort !== 'prio') old.reverse();
+    const part = (k, l) => l.length ? `<li class="gh none">${esc(t(k))}</li>` + l.map(i => rowHtml(i, now)).join('') : '';
+    return items.filter(i => i.due >= now).map(i => rowHtml(i, now)).join('') + part('sinceW', old.filter(i => L.countsUp(i.t))) + part('pastW', old.filter(i => !L.countsUp(i.t)));
   }
   if (!onTasks() || S.sort !== 'time' || (ui.view !== 'all' && ui.view !== 'up')) return items.map(i => rowHtml(i, now)).join('');
   let g = '';
@@ -688,21 +708,23 @@ function tick(quiet) {
   for (const p of $$('#list .pill')) {
     if (p.dataset.done === '1') { p.textContent = t('doneW'); continue; }
     if (p.dataset.missed === '1') { p.textContent = t('missed'); continue; }
-    const ms = +p.dataset.due - now, ev = p.dataset.ev;
-    p.textContent = ms >= 0 ? pill(ms) : ev ? agoText(ev, ms, now) : pill(ms) + ' ' + t('late');
-    p.classList.toggle('lt', ms < 0 && !ev);
+    const ms = +p.dataset.due - now, ev = p.dataset.ev, x = ev && byId(p.closest('li').dataset.id);
+    if (ev) { if (x) p.textContent = evText(x, ev, now); continue; }
+    p.textContent = ms >= 0 ? pill(ms) : pill(ms) + ' ' + t('late');
+    p.classList.toggle('lt', ms < 0);
   }
   const nl = $('#tl-now'); if (nl) nl.style.top = Math.round(((now - nl.dataset.base) / 3600000 - nl.parentNode.dataset.a) * PX) + 'px';
-  renderHero(now);
-  if (!quiet && ui.heroDue && ui.heroDue > ui.lastTick && ui.heroDue <= now) timesUp();
+  if (!quiet && ui.heroDue && ui.heroDue > ui.lastTick && ui.heroDue <= now) timesUp(now);          // first: renderHero already goes on to what is next
+  if (!(now < ui.heroHold)) renderHero(now);
   ui.lastTick = now;
   focusTick(now);
 }
-function timesUp() {
+function timesUp(now) {
+  ui.heroHold = now + 1200; for (const x of 'dhms') $('#cd-' + x).textContent = I.num('00');
   const h = $('#nu'); h.classList.remove('boom'); void h.offsetWidth; h.classList.add('boom');
   N.vibrate(700);
-  toast(t('timesUp') + ': ' + $('#h-title').textContent);
-  setTimeout(() => { ui.heroKey = null; renderAll(); }, 1200);
+  toast(t(ui.heroDay ? 'today' : 'timesUp') + ': ' + $('#h-title').textContent);
+  setTimeout(() => { ui.heroHold = 0; ui.heroKey = null; renderAll(); }, 1200);
 }
 
 /* ---------- actions on tasks ---------- */
@@ -922,7 +944,7 @@ function repUi() {
   $('#e-afterw').hidden = !can;
   $('#e-dayswrap').hidden = after || unit !== 'week';
   $('#e-nthw').hidden = after || !(unit === 'month' || unit === 'year'); nthUi();
-  $('#e-untilw').hidden = !v || after;
+  $('#e-untilw').hidden = !v || after; evUi();
 }
 /* A month or a year: on the day of the date above, or on "the 1st Monday". */
 function nthUi() {
@@ -953,8 +975,18 @@ function quickDates() {
 function dateUi() {
   const v = $('#e-date').value, ev = ui.draft.kind === 'event', seen = new Set(); calsWant(v);
   $('#e-dq').innerHTML = quickDates().filter(([k]) => !(ev && !k) && !seen.has(k) && seen.add(k)).map(([k, l]) => `<button type="button" data-dq="${k}" aria-pressed="${v === k}">${esc(t(l))}</button>`).join('');
-  $('#e-undated').hidden = !!v || ev; nthUi();
+  $('#e-undated').hidden = !!v || ev; nthUi(); evUi();
 }
+/* A countdown: the switch to count up (on by itself for a past day), and the age or the days while the date is chosen. */
+function evUi() {
+  const ev = ui.draft.kind === 'event', k = $('#e-date').value, r = ev ? readRepeat() : null, today = L.todayKey(), ok = L.validKey(k); let s = '';
+  $('#e-sincew').hidden = !ev || !!r;
+  if (ui.draft.since == null) $('#e-since').checked = ev && !r && ok && k < today;
+  if (ev && r && ok) { const x = { kind: 'event', date: k, repeat: r }, n = L.nextOcc(x, today); if (n && L.yearsOn(x, n)) s = t('evNext', { d: I.fDate(n) }) + ageText(x, n); }
+  else if (ev && ok && k < today) s = [daysText(L.dayDiff(k, today)), spanText(k, today)].filter(Boolean).join(' · ');
+  $('#e-evh').hidden = !ev; $('#e-evh').textContent = s || t('evHint'); $('#e-evh').classList.toggle('on', !!s);
+}
+$('#e-since').addEventListener('change', e => { ui.draft.since = e.target.checked; });
 const LICON = { web: '🔗', mail: '✉️', tel: '📞' };
 function linksUi() {
   const l = L.links($('#e-title').value + '\n' + $('#e-notes').value);
@@ -970,7 +1002,8 @@ function estUi(v = 0) {
 function openEdit(x, k, kind) {
   ui.editing = x ? x.id : null; ui.occ = k || (x ? x.date : ui.sel);
   const base = x || newTask({ date: k ?? ui.sel, cat: listId(), star: onTasks() && ui.cat === STAR, kind: kind || (ui.view === 'events' ? 'event' : 'task'), rems: kind === 'event' || ui.view === 'events' ? [1440] : S.rems.slice() });
-  ui.draft = { kind: base.kind, subs: base.subs.map(s => ({ t: s.t, d: !!s.d })), rems: base.rems.slice(), days: (base.repeat && base.repeat.days) || [L.pk(base.date || L.todayKey()).getDay()], star: !!base.star };
+  ui.draft = { kind: base.kind, subs: base.subs.map(s => ({ t: s.t, d: !!s.d })), rems: base.rems.slice(), days: (base.repeat && base.repeat.days) || [L.pk(base.date || L.todayKey()).getDay()], star: !!base.star, since: x && x.kind === 'event' ? !!x.since : null };
+  $('#e-since').checked = !!base.since;
   $('#e-title').value = base.title; $('#e-date').value = base.date; $('#e-time').value = base.time;
   setRepeat(base.repeat);
   $('#e-nag').innerHTML = [0, 5, 10, 15, 30].map(n => `<option value="${n}">${esc(n ? t('nagEvery', { n }) : t('off'))}</option>`).join('');
@@ -1031,6 +1064,7 @@ function saveEdit(e) {
     nag: +$('#e-nag').value, alarm: $('#e-alarm').checked, prio: +$('#e-prio').value, cat: $('#e-cat').value,
     subs: ui.draft.subs.filter(s => s.t.trim()), notes: $('#e-notes').value.trim(), pin: $('#e-pin').checked, est: +$('#e-est').value || 0, star: ui.draft.star && ui.draft.kind !== 'event', up: Date.now() };
   if (v.kind === 'event') Object.assign(v, { done: false, doneAt: 0, doneOn: {} });
+  v.since = v.kind === 'event' && !v.repeat && ($('#e-since').checked || (v.pin && v.date < L.todayKey())) || undefined;       // a past day in the big countdown can only count up
   if (v.pin) store.tasks.forEach(x => { if (x.pin) { x.pin = false; x.up = Date.now(); } });
   const ex = ui.editing && byId(ui.editing), moved = !ex || whenKey(ex) !== whenKey(v);
   let x = ex;
@@ -2092,6 +2126,7 @@ $('#calbody').addEventListener('click', e => {
 });
 $('#h-main').addEventListener('click', () => {
   const h = heroItem(Date.now()); if (!h) return openEdit(null, L.todayKey());
+  if (h.due < Date.now()) return openEdit(h.t, h.k);
   if (h.k === L.todayKey()) { $('#lh').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   setPage('cal', h.k);
 });

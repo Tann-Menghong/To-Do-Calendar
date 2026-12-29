@@ -60,6 +60,7 @@ function normTask(t) {
   if (n.skip && typeof n.skip !== 'object') delete n.skip;
   if (!Array.isArray(n.subs)) n.subs = [];
   if (n.kind === 'event') { n.done = false; n.doneAt = 0; n.doneOn = {}; }      // a countdown passes, it is never ticked off
+  if (n.since && n.kind === 'event' && !n.repeat) n.since = true; else delete n.since;
   if (n.done && !n.doneAt) n.doneAt = n.up || Date.now();
   return n;
 }
@@ -171,6 +172,25 @@ function instances(tasks, from, to) {
 }
 function isLate(i, now) {
   return !i.done && i.t.kind !== 'event' && i.due < now && (single(i.t) || i.k === todayKey(now));
+}
+/* ---------- countdowns ---------- */
+/* When a countdown is over: at its time, or when its day begins. (Its `due` is the end of that day: it stays in view until then.) */
+const startAt = (t, k) => t.time ? dueAt(t, k) : pk(k).getTime();
+/* One that comes back each year, like a birthday: how many years it is on day k, or 0. */
+const yearsOn = (t, k) => t.kind === 'event' && t.repeat && t.repeat.f === 'year' && k > t.date ? k.slice(0, 4) - t.date.slice(0, 4) : 0;
+/* One that counts up after its day. */
+const countsUp = t => !!t.since && t.kind === 'event' && !t.repeat;
+/* The time since a moment: whole days and the rest in milliseconds. By the calendar, so summer time adds or takes no day. */
+function elapsed(at, now) {
+  const a = new Date(at), x = new Date(now); x.setHours(a.getHours(), a.getMinutes(), a.getSeconds(), 0);
+  if (x > now) x.setDate(x.getDate() - 1);
+  return { days: dayDiff(todayKey(at), key(x)), rest: now - x };
+}
+/* The whole years, months and days from day a to day b. */
+function span(a, b) {
+  const s = pk(a), e = pk(b), to = n => { const y = s.getFullYear() + Math.floor((s.getMonth() + n) / 12), m = (s.getMonth() + n) % 12; return key(new Date(y, m, Math.min(s.getDate(), dim(y, m)))); };
+  let m = (e.getFullYear() - s.getFullYear()) * 12 + e.getMonth() - s.getMonth(); if (m > 0 && to(m) > b) m--;
+  return { y: Math.floor(m / 12), m: m % 12, d: dayDiff(to(m), b) };
 }
 /* Upcoming open items: every one-off task in the future, the next few of each repeat. */
 function upcoming(tasks, now, perRepeat = 3) {
@@ -1158,7 +1178,7 @@ function goBack(store, old, now = Date.now()) {
 
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
-  instances, isLate, upcoming, lateList, reminders, reminded, parseQuick, parseICS, khDigits, mergeById, merge, purge,
+  instances, isLate, startAt, yearsOn, countsUp, elapsed, span, upcoming, lateList, reminders, reminded, parseQuick, parseICS, khDigits, mergeById, merge, purge,
   completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
   FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks,
   single, nextAfter, forget, restore, toICS, pickSettings, joinSettings, planTasks, planDay, PLAN_MIN, lanes, links,

@@ -60,6 +60,15 @@
             android:fontFeatureSettings="tnum" />
 
         <TextView
+            android:id="@+id/w_days"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="28sp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/w_when"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

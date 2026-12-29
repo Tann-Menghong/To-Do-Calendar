@@ -17,13 +17,16 @@ const D = {
   eUp: ['No upcoming tasks.', 'គ្មានការងារខាងមុខទេ។'], eLate: ['Nothing overdue. Nice work.', 'គ្មានអ្វីហួសកំណត់ទេ។ ល្អណាស់!'],
   eAll: ['No tasks yet. Tap + to add your first one.', 'មិនទាន់មានការងារទេ។ ចុច + ដើម្បីបន្ថែម។'],
   eDone: ['Finished tasks will show up here.', 'ការងារដែលបានធ្វើរួចនឹងបង្ហាញនៅទីនេះ។'],
-  eEvents: ['Add a countdown for an exam, a trip or a big day.', 'បន្ថែមការរាប់ថយក្រោយសម្រាប់ការប្រឡង ដំណើរកម្សាន្ត ឬថ្ងៃសំខាន់។'],
+  eEvents: ['Count down to an exam, a trip or a birthday, or count the days since a big day.', 'រាប់ថយក្រោយទៅកាន់ការប្រឡង ដំណើរកម្សាន្ត ឬថ្ងៃកំណើត ឬរាប់ចំនួនថ្ងៃតាំងពីថ្ងៃសំខាន់មួយ។'],
   noMatch: ['No tasks match your search.', 'រកមិនឃើញការងារទេ។'],
   allDay: ['All day', 'ពេញមួយថ្ងៃ'], late: ['late', 'យឺត'], doneW: ['Done', 'រួច'], missed: ['Missed', 'ខកខាន'], ago: ['{t} ago', '{t} មុន'], daysAgo: ['{n} days ago', '{n} ថ្ងៃមុន'], yesterdayW: ['Yesterday', 'ម្សិលមិញ'], pastW: ['Past', 'កន្លងផុត'], moreN: ['{n} more', '{n} ទៀត'], nowW: ['now', 'ឥឡូវ'],
   holiday: ['Holiday', 'ថ្ងៃឈប់សម្រាក'], repeats: ['Repeats', 'ធ្វើម្តងទៀត'],
   newTask: ['New task', 'ការងារថ្មី'], editTask: ['Edit task', 'កែការងារ'], newEvent: ['New countdown', 'ការរាប់ថយក្រោយថ្មី'], editEvent: ['Edit countdown', 'កែការរាប់ថយក្រោយ'],
   kindTask: ['To-do', 'ការងារ'], kindEvent: ['Countdown', 'រាប់ថយក្រោយ'],
   fTitle: ['Title', 'ចំណងជើង'], fTitlePh: ['What needs doing?', 'ត្រូវធ្វើអ្វី?'], fDate: ['Date', 'កាលបរិច្ឆេទ'], fTime: ['Time', 'ម៉ោង'],
+  fSince: ['Count up after this day', 'បន្តរាប់ឡើងក្រោយថ្ងៃនោះ'], sinceW: ['Counting up', 'កំពុងរាប់ឡើង'], sinceD: ['Since {d}', 'តាំងពី {d}'],
+  nYears: ['{n} years', '{n} ឆ្នាំ'], nYear1: ['{n} year', '{n} ឆ្នាំ'], nMonths: ['{n} months', '{n} ខែ'], nMonth1: ['{n} month', '{n} ខែ'], evNext: ['Next: {d}', 'បន្ទាប់៖ {d}'],
+  evHint: ['A birthday: pick the date of birth and repeat it every year to see the age. A past day can count the days since.', 'ថ្ងៃកំណើត៖ ជ្រើសថ្ងៃខែឆ្នាំកំណើត ហើយធ្វើម្តងទៀតរាល់ឆ្នាំ ដើម្បីឃើញអាយុ។ ថ្ងៃកន្លងផុតអាចរាប់ចំនួនថ្ងៃដែលបានកន្លងទៅ។'],
   timeHint: ['Leave the time empty for all day.', 'ទុកម៉ោងទទេ សម្រាប់ពេញមួយថ្ងៃ។'],
   fRepeat: ['Repeat', 'ធ្វើម្តងទៀត'], rNone: ['Never', 'មិនធ្វើម្តងទៀត'], rDay: ['Every day', 'រាល់ថ្ងៃ'], rWkd: ['Weekdays (Mon–Fri)', 'ថ្ងៃធ្វើការ (ច័ន្ទ–សុក្រ)'],
   rWeek: ['Every week', 'រាល់សប្តាហ៍'], rMonth: ['Every month', 'រាល់ខែ'], rYear: ['Every year', 'រាល់ឆ្នាំ'],
@@ -302,9 +305,11 @@ function kmTime(h, m) {
   const p = h < 12 ? 'ព្រឹក' : h < 18 ? 'រសៀល' : 'យប់';
   return num((h % 12 || 12) + ':' + String(m).padStart(2, '0')) + ' ' + p;
 }
-function fDate(k, o = { weekday: 'short', month: 'short', day: 'numeric' }) {
+const WD = { weekday: 'short', month: 'short', day: 'numeric' };
+/* Without options, or with far: a day about a year away or more gets its year too ("Wed, Jan 5, 2028"). */
+function fDate(k, o = WD, far = o === WD) {
   if (!k) return t('noDate');
-  try { return fmt(TL.pk(k), o); } catch (e) { return k; }
+  try { return fmt(TL.pk(k), far && Math.abs(TL.dayDiff(TL.todayKey(), k)) > 330 ? { ...o, year: 'numeric' } : o); } catch (e) { return k; }
 }
 function fTime(s) { return s ? fClock(TL.hm(new Date(2000, 0, 1), s)) || s : t('allDay'); }
 function fClock(d) { return S.h24 && !isNaN(d) ? num(TL.pad(d.getHours()) + ':' + TL.pad(d.getMinutes())) : fmt(d, { hour: 'numeric', minute: '2-digit' }); }

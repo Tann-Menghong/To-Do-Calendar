@@ -111,7 +111,9 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 .cd span{background:var(--soft);border-radius:14px;padding:.5rem 0 .4rem;text-align:center}
 .cd b{display:block;font-size:1.6rem;font-weight:800;line-height:1;color:var(--hot)}
 .cd small{font-size:.72rem;color:var(--mute)}
-#nu.none .cd{display:none}
+#nu.none .cd,#nu.onday .cd{display:none}
+.cd.far{grid-template-columns:minmax(max-content,1.7fr) repeat(3,minmax(0,1fr))}.cd.far span:first-child{padding-left:.4rem;padding-right:.4rem}
+#h-day{display:none;margin:.75rem 0 0;background:var(--soft);border-radius:14px;padding:.7rem;text-align:center;font-size:1.6rem;font-weight:800;line-height:1.3;color:var(--hot)}#nu.onday #h-day{display:block}
 #nu.boom .cd span{animation:boom .5s 4 alternate}
 @keyframes boom{to{background:var(--hot);color:#fff}}
 #h-sum{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.7rem;font-size:.82rem;font-weight:600}
@@ -364,6 +366,7 @@ main{display:grid}
 .row2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:.6rem;align-items:end}
 .panel .row2 :is([type=date],[type=time]){font-size:min(1rem,4.5 * var(--u))}
 .acts.stick .btn{font-size:min(1rem,4.5 * var(--u));padding-inline:min(1.1rem,4.5vw)}
+.hint.on{color:var(--hot);font-weight:600}
 .hint{font-size:.8rem;color:var(--mute);margin:-.4rem 0 0;font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:.35rem}
 .chips button{min-height:38px;padding:0 .8rem;border-radius:99px;background:var(--soft);font-size:.9rem;font-weight:600;color:var(--ink)}
@@ -620,6 +623,7 @@ main{display:grid}
         <span><b id="cd-m">00</b><small data-t="min">min</small></span>
         <span><b id="cd-s">00</b><small data-t="sec">sec</small></span>
       </div>
+      <p id="h-day" data-t="today">Today</p>
       <div id="h-sum"></div>
     </div>
     <div id="evs"></div>
@@ -695,6 +699,8 @@ main{display:grid}
     <div class="chips" id="e-dq"></div>
     <p class="hint" id="e-undated" data-t="undatedHint" hidden></p>
     <p class="hint" data-t="timeHint"></p>
+    <p class="hint" id="e-evh" hidden></p>
+    <label class="sw" id="e-sincew" hidden><span data-t="fSince">Count up after this day</span><input type="checkbox" id="e-since"></label>
     <label><span data-t="fRepeat">Repeat</span>
       <select id="e-rep">
         <option value="" data-t="rNone"></option><option value="day" data-t="rDay"></option><option value="wkd" data-t="rWkd"></option>

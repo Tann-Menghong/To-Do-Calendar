@@ -25,7 +25,7 @@ public class WidgetProvider extends AppWidgetProvider {
         for (int i = 0; i < days.length(); i++) { JSONObject d = days.optJSONObject(i); if (d != null && d.optString("k").compareTo(k) <= 0) best = d; }
         return best == null ? w : best;
     }
-    private static JSONObject stored(Context c) {
+    static JSONObject stored(Context c) {
         try { return new JSONObject(ReminderReceiver.prefs(c).getString("widget", "{}")); } catch (Exception e) { return new JSONObject(); }
     }
     /** The colour chosen in the app. */
@@ -80,31 +80,43 @@ public class WidgetProvider extends AppWidgetProvider {
         return out;
     }
 
+    /** The next moment a full day more has passed since the start. */
+    private static long nextDay(long start, long now) {
+        java.time.ZoneId z = java.time.ZoneId.systemDefault();
+        java.time.ZonedDateTime at = java.time.Instant.ofEpochMilli(start).atZone(z);
+        return at.plusDays(java.time.temporal.ChronoUnit.DAYS.between(at, java.time.Instant.ofEpochMilli(now).atZone(z)) + 1).toInstant().toEpochMilli();
+    }
+
     private static void render(Context c, AppWidgetManager m, int[] ids) {
         JSONObject w = stored(c), day = today(w);
         long now = System.currentTimeMillis();
         JSONObject pin = w.optJSONObject("pin");
-        JSONObject next = pin != null && pin.optLong("at") > now ? pin : Countdown.next(w.optJSONArray("up"));
+        boolean up = pin != null && pin.has("since") && pin.optLong("at") <= now;                    // the big countdown of the app counts up
+        JSONObject next = pin != null && (up || pin.optLong("at") > now) ? pin : Countdown.next(w.optJSONArray("up"));
 
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         paint(c, v, R.id.w_bg);
-        v.setTextViewText(R.id.w_label, w.optString("label", "Next up"));
+        v.setTextViewText(R.id.w_label, up ? pin.optString("up") : w.optString("label", "Next up"));
         if (next != null) {
             v.setTextViewText(R.id.w_title, next.optString("title"));
-            v.setTextViewText(R.id.w_when, next.optString("when"));
-            v.setViewVisibility(R.id.w_chrono, View.VISIBLE);
-            v.setChronometer(R.id.w_chrono, SystemClock.elapsedRealtime() + (next.optLong("at") - now), null, true);
-            v.setChronometerCountDown(R.id.w_chrono, true);
+            v.setTextViewText(R.id.w_when, next.optString(up ? "since" : "when"));
+            String days = Countdown.days(w.optJSONObject("count"), next, up);
+            v.setTextViewText(R.id.w_days, days == null ? "" : days);
+            v.setViewVisibility(R.id.w_days, days == null ? View.GONE : View.VISIBLE);
+            v.setViewVisibility(R.id.w_chrono, days == null ? View.VISIBLE : View.GONE);
+            v.setChronometer(R.id.w_chrono, SystemClock.elapsedRealtime() + (next.optLong(up ? "start" : "at") - now), null, days == null);
+            v.setChronometerCountDown(R.id.w_chrono, !up);
             // without the countdown notification nothing else moves the widget on when this item is due
             Intent adv = new Intent(c, ReminderReceiver.class).setAction(ReminderReceiver.ADVANCE);
             PendingIntent pi = PendingIntent.getBroadcast(c, 8, adv, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            ReminderReceiver.setAlarm(c, next.optLong("at") + 1000, pi, false);
+            ReminderReceiver.setAlarm(c, (up ? nextDay(next.optLong("start"), now) : next.optLong("at")) + 1000, pi, false);
         } else {
             v.setTextViewText(R.id.w_title, w.optString("empty", "All clear"));
             v.setTextViewText(R.id.w_when, "");
             v.setViewVisibility(R.id.w_chrono, View.GONE);
+            v.setViewVisibility(R.id.w_days, View.GONE);
         }
-        for (int part : new int[]{R.id.w_title, R.id.w_chrono, R.id.w_when}) v.setOnClickPendingIntent(part, MainActivity.tap(c, 13, null, next));
+        for (int part : new int[]{R.id.w_title, R.id.w_chrono, R.id.w_days, R.id.w_when}) v.setOnClickPendingIntent(part, MainActivity.tap(c, 13, null, next));
         JSONArray rows = day.optJSONArray("rows");
         v.removeAllViews(R.id.w_rows);
         for (int k = 0; rows != null && k < rows.length() && k < 8; k++) {
