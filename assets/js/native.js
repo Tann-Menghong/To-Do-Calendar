@@ -207,6 +207,14 @@ const N = {
     async read(from, to) { return JSON.parse(await call('calRead', [from, to])); },
     open(id, from, to) { return call('calOpen', [id, from, to]); }
   },
+  /* Automatic copies in a folder the person picked, only on the phone. info(): { name, at, bad }, or {} when none is chosen. */
+  folder: {
+    can() { return !!(A && typeof A.folderInfo === 'function'); },
+    info() { try { return JSON.parse(safe('folderInfo') || '{}'); } catch (e) { return {}; } },
+    pick() { return call('folderPick'); },
+    off() { safe('folderOff'); },
+    save(day, json) { return call('folderSave', [day, json]); }
+  },
   share(text) {
     if (A) return safe('share', text);
     if (navigator.share) return navigator.share({ text }).catch(() => {});

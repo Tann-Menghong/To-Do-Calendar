@@ -1241,8 +1241,8 @@ $('#p-plan').addEventListener('change', e => {
 
 /* ---------- toast ---------- */
 let toastT = 0;
-function toast(msg, undo) {
-  $('#tmsg').textContent = msg; ui.undo = undo || null; $('#undo').hidden = !undo; $('#toast').hidden = false;
+function toast(msg, undo, label) {
+  $('#tmsg').textContent = msg; ui.undo = undo || null; $('#undo').hidden = !undo; $('#undo').textContent = label || t('undo'); $('#toast').hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => { $('#toast').hidden = true; ui.undo = null; }, undo ? 6000 : 3500);
 }
 
@@ -1536,7 +1536,8 @@ function setSummary(id, st) {
     case 'smart': return S.tips || S.smartGuess ? t('on') : t('off');
     case 'cats': return [t(store.cats.length === 1 ? 'nCat1' : 'nCats', { n: I.num(store.cats.length) }), t((S.tpl || []).length === 1 ? 'nTpl1' : 'nTpls', { n: I.num((S.tpl || []).length) })].join(' · ');
     case 'ai': return t({ auto: 'eAuto', phone: 'ePhone', pc: 'ePC' }[S.aiEngine] || 'eAuto');
-    case 'data': return N.isWeb || !S.lastSync ? t('dataSum') : t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync), { month: 'short', day: 'numeric' }) : t('never') });
+    case 'data': if (N.folder.info().name) return N.folder.info().bad ? '⚠️ ' + t('foldStop') : t('foldOn', { f: N.folder.info().name });
+      return N.isWeb || !S.lastSync ? t('dataSum') : t('lastSync', { t: S.lastSync ? I.fDate(L.todayKey(S.lastSync), { month: 'short', day: 'numeric' }) : t('never') });
     case 'lock': return S.lock && S.pinHash ? (S.bio && N.bioAvailable() ? t('lockBio') : t('lockPin')) : t('off');
     case 'focus': return t('focusSum', { w: I.num(S.focusWork), b: I.num(S.focusBreak) });
     case 'about': return t('version', { v: VERSION }) + (ui.updNew ? ' · ' + t('updAvail', { v: ui.updNew }) : '');
@@ -1546,11 +1547,18 @@ function setSummary(id, st) {
 function settingsHome(st) {
   const h = [`<div class="ph"><h2>${esc(t('settings'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>`];
   if (remProblems(st)) h.push(`<button class="swarn" data-sp="rem"><b>⚠️ ${esc(t('remWarnT'))}</b><span>${esc(t('remWarn'))}</span></button>`);
+  if (N.folder.info().bad) h.push(`<button class="swarn" data-sp="data"><b>⚠️ ${esc(t('foldStop'))}</b><span>${esc(t('foldBad'))}</span></button>`);
   for (let g = 0; g <= 3; g++) {
     h.push(`<div class="sgroup">${SET_PAGES.filter(x => x[3] === g).map(([id, ic, tk]) => `<button class="srow" data-sp="${id}">
       <i class="sic sic-${id}" aria-hidden="true">${ic}</i><span class="st"><b>${esc(t(tk))}</b><small>${esc(setSummary(id, st))}</small></span>${CHEV}</button>`).join('')}</div>`);
   }
   return h.join('');
+}
+function folderCard() {
+  if (!N.folder.can()) return '';
+  const f = N.folder.info(), at = f.at ? t('foldLast', { t: I.fDate(L.todayKey(f.at), { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + I.fClock(new Date(f.at)) }) : t('foldNone');
+  return card(t('foldT'), (f.name ? `<div class="bkrow"><span><b>📁 ${esc(f.name)}</b>${f.bad ? `<small class="lt">${esc(t('foldBad'))}</small>` : ''}<small>${esc(at)}</small></span></div>` : '')
+    + `<p class="note">${esc(t('foldNote'))}</p><div class="acts"><button class="btn sm${f.name && !f.bad ? '' : ' pri'}" data-act="folder">${esc(t(f.name && !f.bad ? 'foldOther' : 'foldPick'))}</button>${f.name ? `<button class="btn sm" data-act="folderoff">${esc(t('foldOff'))}</button>` : ''}</div>`);
 }
 /* The page on the PC: reminders in this browser. */
 function bellCard() {
@@ -1621,6 +1629,7 @@ function settingsPage(id, st, ai) {
     case 'data':
       return (ui.newSet ? card(t('setT'), `<p class="note">${esc(t('setQ'))}</p><div class="acts"><button class="btn sm" data-act="setno">${esc(t('setNo'))}</button><button class="btn sm pri" data-act="setyes">${esc(t('setYes'))}</button></div>`) : '')
         + card(t('sData'), `<div class="acts"><button class="btn sm" data-act="backup">${esc(t('backup'))}</button><button class="btn sm" data-act="restore">${esc(t('restore'))}</button></div><p class="note">${esc(t('backupNote'))}</p>`)
+        + folderCard()
         + card(t('bkT'), `<p class="note">${esc(t('bkNote'))}</p>` + N.backups().map(b => { const [, k, bef, n] = /^([\d-]{10})(b?)_(\d+)$/.exec(b) || []; return k ? `<div class="bkrow"><span><b>${esc(I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' }))}</b><small>${esc((bef ? t('bkBefore') + ' · ' : '') + t(n === '1' ? 'bkN1' : 'bkN', { n: I.num(n) }))}</small></span><button class="btn sm" data-bk="${esc(b)}">${esc(t('bkGo'))}</button></div>` : ''; }).join(''))
         + card(t('cMove'), `<div class="acts"><button class="btn sm" data-act="csv">${esc(t('exportCsv'))}</button><button class="btn sm" data-act="icsout">${esc(t('exportIcs'))}</button></div><p class="note">${esc(t('icsNote'))}</p>
     <div class="acts"><button class="btn sm" data-act="ics">${esc(t('importIcs'))}</button><button class="btn sm" data-act="gt">${esc(t('importGt'))}</button></div><p class="note">${esc(t('gtNote'))}</p>`)
@@ -1761,7 +1770,7 @@ async function settingsAction(act) {
     }
     case 'airm': N.ai.remove(); renderSettings(); break;
     case 'sync': await syncPC(false); renderSettings(); break;
-    case 'backup': await N.saveFile(`todo-calendar-backup-${L.todayKey()}.json`, 'application/json', JSON.stringify({ app: 'todo-calendar', v: 2, tasks: store.tasks, cats: store.cats, focus: store.focus, settings: L.pickSettings(S) }, null, 1)); toast(t('backedUp')); break;
+    case 'backup': await N.saveFile(`todo-calendar-backup-${L.todayKey()}.json`, 'application/json', backupFile(1)); toast(t('backedUp')); break;
     case 'restore': {
       const f = await N.openFile(['application/json', 'text/plain', '*/*']);
       let j; try { j = JSON.parse(f.text); } catch (e) { throw new Error(t('badFile')); }
@@ -1770,6 +1779,10 @@ async function settingsAction(act) {
       ui.newSet = Object.keys(set).some(k => JSON.stringify(set[k]) !== JSON.stringify(S[k])) ? set : null;      // ask before the settings change too
       renderSettings(); $('#p-set').scrollTop = 0; break;
     }
+    case 'folder':
+      try { await N.folder.pick(); } catch (e) { throw e.message === 'unavailable' ? new Error(t('foldNo')) : e; }
+      S.folderTold = ''; await folderCopy(); renderSettings(); if (!N.folder.info().bad) toast(t('foldSet')); break;
+    case 'folderoff': N.folder.off(); renderSettings(); break;
     case 'setno': ui.newSet = null; renderSettings(); break;
     case 'setyes': {
       const before = L.pickSettings(S), use = v => { Object.assign(S, v); persist(); applyTheme(); applyText(); ui.heroKey = null; renderAll(); if (ui.panel === 'p-set') renderSettings(); };
@@ -1812,11 +1825,24 @@ async function settingsAction(act) {
 
 /* ---------- PC sync ---------- */
 /* A copy of the tasks once a day, kept on the phone. It is made before the day's first change. */
-const backupJson = () => JSON.stringify({ app: 'todo-calendar', v: 2, tasks: store.tasks, cats: store.cats, focus: store.focus });
+const backupData = () => ({ app: 'todo-calendar', v: 2, tasks: store.tasks, cats: store.cats, focus: store.focus }), backupJson = () => JSON.stringify(backupData());
+const backupFile = space => JSON.stringify({ ...backupData(), settings: L.pickSettings(S) }, null, space);
 const liveCount = () => store.tasks.filter(x => !x.deleted).length;
 function autoBackup() {
   const k = L.todayKey(), n = liveCount();
   if (n && !N.backups().some(b => b.startsWith(k + '_'))) N.backupSave(k + '_' + n, backupJson());
+}
+/* The copy in the folder the person picked: each day, and when leaving the app after a change. (Without a change the phone writes nothing.) */
+async function folderCopy() {
+  if (!N.folder.can() || !N.folder.info().name || !liveCount()) return;
+  await N.folder.save(L.todayKey(), backupFile()).catch(() => {});
+  if (ui.panel === 'p-set' && ui.sp === 'data') renderSettings();
+  folderWarn();
+}
+/* The folder is gone or full: told once a day, and not over an open form. */
+function folderWarn() {
+  if (!N.folder.can() || !N.folder.info().bad || S.folderTold === L.todayKey() || ui.panel || !$('#lock').hidden || document.hidden) return;
+  S.folderTold = L.todayKey(); save(); toast(t('foldStop'), () => openSettings('data'), t('fix'));
 }
 function goBackTo(name) {
   let j; try { j = JSON.parse(N.backupRead(name)); } catch (e) { }
@@ -2188,7 +2214,7 @@ function takeDraft() {
   if (d.qa) { $('#qa-in').value = d.qa; quickPreview(); }
   if (d.f) { bringBack(d.f); toast(t('draftBack')); }
 }
-window.onAppPause = () => { ui.awayAt = Date.now(); keepDraft(); };
+window.onAppPause = () => { ui.awayAt = Date.now(); keepDraft(); if (ui.ready) folderCopy(); };
 window.onAppResume = () => {
   if (!store) return;
   N.keepDraft('');                    // still running: the form is open as it was
@@ -2198,6 +2224,7 @@ window.onAppResume = () => {
   calsReset(); ui.heroKey = null; renderAll(); syncNative();
   if (ui.panel === 'p-set' && ui.setSt !== phoneState() && !(document.activeElement || {}).matches?.('#p-set input:not([type=checkbox]):not([type=color]), #p-set textarea')) renderSettings();
   // back from "Install unknown apps": carry on with the update by itself
+  folderWarn();
   if (ui.updWait && N.canInstallNow()) { const w = ui.updWait; ui.updWait = null; installUpdate(w.r, w.v); }
 };
 window.onIntent = what => {
@@ -2257,13 +2284,14 @@ if ('IntersectionObserver' in window) {
   setInterval(() => {
     tick();
     const k = L.todayKey();
-    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; autoBackup(); if (ui.page === 'today') goTo(k); renderAll(); syncNative(); }
+    if (k !== ui.lastDay) { ui.lastDay = k; ui.heroKey = null; autoBackup(); folderCopy(); if (ui.page === 'today') goTo(k); renderAll(); syncNative(); }
   }, 1000);
   setInterval(() => { if (!G.mode) renderList(); }, 60000);        // not while a row is being moved
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); look(); } });
   if (!N.isApp) document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); else N.keepDraft(''); });
   if (N.isWeb) { window.addEventListener('focus', look); setInterval(() => { if (!document.hidden || N.bell.state() === 'on') look(); }, 20000); }
   if (S.autoSync) syncPC(true);
+  setTimeout(folderCopy, 1500);
   if (S.updateCheck && Date.now() - (S.lastUpdateCheck || 0) > 86400000) checkUpdate(false);
   if (store.run && store.run.endAt) focusTick(Date.now());
   if (!N.isApp) focusRing();                                       // Android keeps this alarm by itself

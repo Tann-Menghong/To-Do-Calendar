@@ -253,6 +253,22 @@ final class Bridge {
         a.runOnUiThread(() -> { try { a.startActivity(PhoneCal.open(event, from, to)); cb(id, true, "ok"); } catch (Exception e) { cb(id, false, "unavailable"); } });
     }
 
+    /* ---------- automatic copies in a folder ---------- */
+    private static final ExecutorService FOLDER = Executors.newSingleThreadExecutor();          // one after the other; a slow memory card holds up nothing else
+    @JavascriptInterface public String folderInfo() { return Folder.info(ctx); }
+    @JavascriptInterface public void folderPick(int id) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents"));
+        a.forResult(i, (code, data) -> {
+            if (data == null || data.getData() == null) { cb(id, false, code == MainActivity.UNAVAILABLE ? "unavailable" : "cancelled"); return; }
+            try { Folder.pick(ctx, data.getData()); cb(id, true, Folder.info(ctx)); } catch (Exception e) { cb(id, false, String.valueOf(e.getMessage())); }
+        });
+    }
+    @JavascriptInterface public void folderOff() { Folder.off(ctx); }
+    @JavascriptInterface public void folderSave(int id, String day, String json) {
+        FOLDER.execute(() -> { try { Folder.save(ctx, day, json); cb(id, true, "ok"); } catch (Exception e) { cb(id, false, String.valueOf(e.getMessage())); } });
+    }
+
     /* ---------- voice ---------- */
     @JavascriptInterface public void voice(int id, String lang) {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
