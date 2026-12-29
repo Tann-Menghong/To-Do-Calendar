@@ -113,7 +113,7 @@ if (web && navigator.serviceWorker) { navigator.serviceWorker.addEventListener('
 
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.17'; },
+  version() { return safe('version') || '2.0.18'; },
 
   async load() {
     if (A) return safe('load') || '';

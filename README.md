@@ -7,6 +7,23 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Birthdays, automatic copies and the big screen (2.0.18)
+- **Birthdays and anniversaries:** make a countdown with the date of birth and *Every year*. The app shows the age, also in the reminder.
+- **Days since:** a countdown can go on after its day. Switch on *Count up after this day*; for a past day it is on by itself. Tick
+  *Show in the big countdown* to see it on Today and in the widget.
+- **Whole days:** a countdown without a time says *4 days*, *Tomorrow* and *Today*, and ends when its day begins. (Before, it counted to the
+  end of that day.) The widget and the countdown notification show days for anything two or more days away.
+- **Automatic copies in a folder:** *Settings > Backup & sync > Choose a folder*, on the phone or a memory card. The app saves a copy there
+  for each day you use it, and again when you leave it after a change. The newest 10 stay, even if you uninstall the app. They
+  leave out your PIN and pay, and are not encrypted. If the folder is gone or full, the app tells you.
+- **Public holidays** are shown up to 2040. After 2027 the lunar ones and the Khmer New Year are worked out and marked *(expected)*.
+- **Big screens** (PC, tablet, phone on its side): a side bar, Today in two columns, the month with the names of the tasks, and a week plan
+  with hours. Drag a task to another day, another hour or both. With a mouse, double-click a day to add a task there.
+- **On the PC:** reminders in the browser (switch them on in *Settings > Reminders*; they come while the page is open), `Ctrl+P` prints the
+  calendar or the list on one clean sheet, `?` shows the keyboard shortcuts, and Chrome and Edge can install the page as an app.
+- Fixes: *Keep reminding* stops when the task is done, deleted or moved; the *Time's up* message comes when the big countdown reaches zero;
+  `ម៉ោង 3:30 រសៀល` is the afternoon, not the night; dates about a year away or more name their year.
+
 ## Phone calendars, a month widget and more repeats (2.0.17)
 - **Calendars on this phone:** switch on *Settings > Language & calendar > Show their events here* to see the events of the phone's
   own calendars (for example Google Calendar) on Today and in Calendar. *What now?*, *Plan my day* and the clash warning keep those
@@ -67,7 +84,7 @@ home-screen widget and Android's own date and time pickers use the phone's font:
 - **Add many tasks:** paste a list into quick add, share one into the app, or use the list menu. One line is one task (bullets and
   numbers are removed, days and times are understood), or make one task with steps.
 - **Daily backups:** a copy of the tasks for each of the last 8 days the app was used. *Settings > Backup & sync > Go back* restores one;
-  newer tasks go to the trash. The copies are lost when the app is uninstalled, so save a backup file too.
+  newer tasks go to the trash. The copies are lost when the app is uninstalled, so save a backup file or choose a folder for automatic copies (2.0.18) too.
 - **Slide tasks on the Day view:** hold a task and move it to change its time in steps of 15 minutes.
 - **Stretch and water reminders** during work hours: *Settings > Work hours*.
 
@@ -127,7 +144,7 @@ Theme, text size, language and the AI engine are one-tap buttons.
 - Fixes: the widget moves on by itself when a countdown ends; the bottom bar hides while you type; the status bar matches the lock and welcome screens and no longer flashes red at start; a lone "!" in quick add means high priority; the morning summary also lists that day's work hours (or the holiday); the Morning summary setting had the wrong hint.
 
 ## Screens (2.0.7)
-Three pages, switched with the bar at the bottom:
+Three pages, switched with the bar at the bottom (at the side on a big screen):
 - **Today:** your work card, the next thing coming up with its countdown, countdown chips, quick add and today's tasks.
 - **Calendar:** month, week, agenda or year; tap a day to see its tasks below.
 - **Tasks:** Upcoming, Overdue (with a badge on the tab), No date, Countdowns, All and Done, with lists, search and sort.
@@ -147,7 +164,7 @@ All of this works offline and learns only from your own tasks on the phone.
   of upcoming events below it. A flash and a buzz when it reaches zero. Also in the notification bar and on a
   home-screen widget.
 - **Calendar:** month, week, agenda and year views. Dots show priorities, a ring shows how much of the day is done,
-  Cambodian public holidays for 2026 and 2027 are marked. Swipe to change month; long-press a day to add a task;
+  Cambodian public holidays are marked. Swipe to change month; long-press a day to add a task;
   long-press a task and drag it onto another day to move it.
 - **Tasks:** date, optional time, several reminders, repeat (daily, weekdays, weekly on chosen days, monthly by date or
   weekday, yearly, Khmer holy days, every N, until a date), priority, category, checklist, notes. Swipe right to complete, left to delete,
@@ -163,7 +180,7 @@ All of this works offline and learns only from your own tasks on the phone.
   - **your PC:** any [Ollama](https://ollama.com) model, through the companion server, when the phone is on the same Wi-Fi.
 - **Focus timer:** a 25/5-minute timer linked to a task, which keeps running in the background.
 - **Stats:** done per week, streak, on-time rate, by category, focus minutes.
-- **Your data:** everything stays on the phone. Backup and restore to a file, CSV export, `.ics` calendar import and export,
+- **Your data:** everything stays on the phone. Backup and restore to a file, automatic copies in a folder, CSV export, `.ics` calendar import and export,
   sync with the PC companion. Optional PIN or fingerprint lock.
 - Light, dark or system theme; five colours; text size; Khmer numerals.
 
@@ -173,7 +190,7 @@ All of this works offline and learns only from your own tasks on the phone.
 
 - the address and key to enter in the app (Settings → AI assistant);
 - `http://localhost:8787`, the same app in a PC browser, sharing its tasks with the phone through sync. Only this page, opened on
-  the PC itself, works without the key.
+  the PC itself, works without the key. It can also show reminders and be installed as an app.
 
 It serves the phone the PC's Ollama chat (Ollama itself stays on localhost), copies a small installed model to the
 phone, and keeps the synced tasks in `companion/data/`. Windows asks once whether to allow it on private networks:
@@ -205,5 +222,5 @@ updates only install over the app when signed with the same key.
 | `companion/` | the PC server |
 | `tests/` | unit tests for `logic.js` |
 
-Holiday dates come from the published Cambodian sub-decrees for 2026 and 2027; lunar holidays can move, so check
-official announcements.
+Holiday dates come from the published Cambodian sub-decrees for 2026 and 2027. Later years are worked out by the same rules and are
+only expected; lunar holidays can move, so check official announcements.
