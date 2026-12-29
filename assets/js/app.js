@@ -142,9 +142,19 @@ function applyTheme() {
   r.style.setProperty('--hot2', d ? ac[3] : ac[1]);
   const fs = (S.size || 100) / 100, z = N.fontScale();         // the phone's own font size comes on top (Android adds it by itself)
   r.style.setProperty('--fs', fs); r.style.setProperty('--z', z);
-  r.toggleAttribute('data-big', fs * z > 1.2); PX = Math.round(56 * Math.max(1, fs * z));
+  PX = Math.round(56 * Math.max(1, fs * z)); ui.zoom = fs * z;
   r.lang = S.lang === 'km' ? 'km' : 'en';
-  syncBars();
+  room(); syncBars();
+}
+/* What the screen has room for, with large text counted in. data-big: large text on a narrow screen, where rows need more lines.
+   data-wide (a PC, a tablet, a phone on its side): the pages in a bar at the side and two columns.
+   data-roomy: also the names of the tasks in the month; ui.big is the height for that. */
+function room() {
+  if (document.body.classList.contains('kb') && ui.width === innerWidth) return false;          // lower only because of the keyboard on the screen
+  const r = document.documentElement, z = Math.max(1, ui.zoom || 1), w = (ui.width = innerWidth) / z, h = innerHeight / z, short = h <= 480 && screen.width > screen.height && w >= 560;
+  r.toggleAttribute('data-big', ui.zoom > 1.2 && w < 760); r.toggleAttribute('data-short', short); r.toggleAttribute('data-wide', short || w >= 760);
+  const big = w >= 1000 && h >= 560 ? innerHeight : 0, was = ui.big; ui.big = big; r.toggleAttribute('data-roomy', !!big);
+  return was !== big;
 }
 /* The lock and welcome screens are full-screen accent colour: give the phone's bars the same colour there. */
 function syncBars() {
@@ -156,7 +166,7 @@ function applyText() {
   I.S.lang = S.lang; I.S.khNum = S.khNum; I.S.h24 = !!S.h24;
   $$('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
   $$('[data-tp]').forEach(e => { e.placeholder = t(e.dataset.tp); });
-  $$('[data-ta]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.ta)); });
+  $$('[data-ta]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.ta)); if (!N.isApp && e.matches('button')) e.title = t(e.dataset.ta); });       // a mouse shows what a button does
   document.title = t('app');
 }
 
@@ -345,8 +355,9 @@ function phTime(e, k, short) {
   const a = L.pk(k).getTime(), b = L.pk(L.addDays(k, 1)).getTime(), s = e.s >= a, z = e.e <= b;
   return e.a || (!s && !z) ? t('allDay') : s && z ? clock(e.s) + (e.e > e.s && !short ? ' – ' + clock(e.e) : '') : s ? clock(e.s) + ' →' : '→ ' + clock(e.e);
 }
+const chip = (i, when = i.t.time ? I.fTime(i.t.time) + ' ' : '') => `<span class="chip${i.done ? ' done' : ''}" title="${esc((i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title)}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc(when + i.t.title)}</span></span>`;
 const phRow = (e, k) => `<li class="phr"><button ${phAt(e)}><em class="num">${esc(phTime(e, k))}</em><span>${esc(phName(e))}${e.p ? `<small>${esc(e.p)}</small>` : ''}</span></button></li>`;
-const phChip = (e, k) => `<span class="chip pe" role="button" tabindex="0" ${phAt(e)}><i></i><span>${esc((e.a ? '' : phTime(e, k, true) + ' ') + phName(e))}</span></span>`;
+const phChip = (e, k, f = s => s) => `<span class="chip pe" role="button" tabindex="0" title="${esc((e.a ? '' : phTime(e, k) + ' ') + phName(e))}" ${phAt(e)}><i></i><span>${esc((e.a ? '' : f(phTime(e, k, true)) + ' ') + phName(e))}</span></span>`;
 /* The day's tasks and those events together, in the order of time. finished: the finished tasks are at the end of the list. */
 function together(items, evs, row, phone, finished) {
   const ev = evs.slice(); let h = '';
@@ -371,23 +382,27 @@ function renderCal() {
     const first = L.key(new Date(y, m, 1)), last = L.key(new Date(y, m + 1, 0)), lm = moonMonths(first, last);
     $('#mon').innerHTML = esc(I.fMonth(ui.month)) + (lm ? `<small>${esc(lm)}</small>` : '');
     const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7, map = byDay(first, last); calsWant(first, last);
-    let h = '<div class="wk">' + I.fWeekdays(S.weekStart).map(d => `<span>${esc(d)}</span>`).join('') + '</div><div class="grid">' + '<span></span>'.repeat(lead);
+    const fits = ui.big ? bigMonth(Math.ceil((lead + L.dim(y, m)) / 7)) : 0;
+    let h = '<div class="wk">' + I.fWeekdays(S.weekStart, !!ui.big).map(d => `<span>${esc(d)}</span>`).join('') + `</div><div class="grid${fits ? ` bigm" style="--ch:${fits.h}px` : ''}">` + '<span></span>'.repeat(lead);
     for (let d = 1; d <= L.dim(y, m); d++) {
       const k = L.key(new Date(y, m, d)), list = map[k] || [], hn = hol(k), mo = moon(k), ph = phoneOn(k, list);
       const tasks = list.filter(i => i.t.kind !== 'event'), deg = tasks.length ? Math.round(360 * tasks.filter(i => i.done).length / tasks.length) : 0;
       const lab = I.fDate(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? `, ${list.length}` : '') + (ph.length ? ', ' + t('phN', { n: ph.length }) : '') + (hn ? ', ' + hn : '') + (mo && mo.holy ? ', ' + t('holyDay') : '');
-      h += `<button class="day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}${mo && mo.holy ? ' mo' + mo.holy : ''}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b${deg ? ` class="pr" style="--p:${deg}deg"` : ''}>${I.num(d)}</b><i>${dots(list, ph)}</i></button>`;
+      const cls = `day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}${mo && mo.holy ? ' mo' + mo.holy : ''}`;
+      if (fits) { h += bigDay(k, cls, lab, list, ph, hn, mo, fits.n); continue; }
+      h += `<button class="${cls}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b${deg ? ` class="pr" style="--p:${deg}deg"` : ''}>${I.num(d)}</b><i>${dots(list, ph)}</i></button>`;
     }
     box.innerHTML = h + '</div>';
   } else if (mode === 'week') {
     const a = weekStartOf(ui.sel), b = L.addDays(a, 6), map = byDay(a, b); calsWant(a, b);
     $('#mon').textContent = I.fDate(a, { month: 'short', day: 'numeric' }) + ' – ' + I.fDate(b, { month: 'short', day: 'numeric', year: 'numeric' });
+    if (ui.big) return weekPlan(box, a);
     let h = '';
     for (let i = 0; i < 7; i++) {
       const k = L.addDays(a, i), list = (map[k] || []).sort((x, y) => x.due - y.due), hn = hol(k);
       h += `<div class="wrow${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}" data-k="${k}" data-drop role="button" tabindex="0">
         <div class="wd"><small>${esc(I.fDate(k, { weekday: 'short' }))}</small><b>${I.num(L.pk(k).getDate())}</b></div>
-        <div class="wl">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${together(list, phoneOn(k, list), i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc((i.t.time ? I.fTime(i.t.time) + ' ' : '') + i.t.title)}</span></span>`, e => phChip(e, k))}</div></div>`;
+        <div class="wl">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${together(list, phoneOn(k, list), i => chip(i), e => phChip(e, k))}</div></div>`;
     }
     box.innerHTML = h;
   } else if (mode === 'day') {
@@ -420,29 +435,62 @@ function renderCal() {
     box.innerHTML = h + '</div>';
   }
 }
-/* One day on a time line: work hours shaded, tasks as tall as the time they need, a line for now. */
+/* The big month: how tall a day is, so that all weeks fit on the screen, and how many lines fit below its number. */
+function bigMonth(weeks) {
+  const em = 16 * ui.zoom, line = 1.35 * em + 2, h = Math.floor(Math.max(1.5 * em + 9 + 2 * line, (ui.big - 13.9 * em - 5 * weeks) / weeks));
+  return { h, n: Math.floor((h - 1.5 * em - 7) / line) };
+}
+const moonDay = mo => mo ? `<small class="ml${mo.holy ? ' h' : ''}">${mo.holy ? MOONS[mo.holy * 2 % 8] + ' ' : ''}${esc(t(mo.up ? 'moonUpS' : 'moonDownS', { d: mo.d }))}</small>` : '';
+function bigDay(k, cls, lab, list, ph, hn, mo, n) {
+  list = list.slice().sort((a, b) => a.done - b.done || a.due - b.due);
+  const short = s => s.replace(/([\d០-៩])\s\S+/, '$1');                      // "9:00" and not "9:00 AM": the name needs the room (a mouse on it shows all)
+  const all = []; together(list, ph, i => (all.push(chip(i, i.t.time ? short(I.fTime(i.t.time)) + ' ' : '')), ''), e => (all.push(phChip(e, k, short)), ''));
+  if (hn) n--;
+  const show = all.length > n ? all.slice(0, Math.max(0, n - 1)) : all, more = all.length - show.length;
+  return `<div class="${cls} bigd" data-k="${k}" data-drop role="button" tabindex="0" aria-label="${esc(lab)}"><div class="dt"><b>${I.num(L.pk(k).getDate())}</b>${moonDay(mo)}</div>` +
+    `${hn ? `<span class="holtag" title="${esc(hn)}">${esc(hn)}</span>` : ''}${show.join('')}${more ? `<em class="more">${esc(t('moreN', { n: I.num(more) }))}</em>` : ''}</div>`;
+}
+/* A time line: work hours shaded, tasks as tall as the time they need, a line for now. One for a day, seven side by side for a week. */
 let PX = 56;                                       // the height of an hour, more with large text
-function dayView(box) {
-  const k = ui.sel, H1 = 3600000, base = L.pk(k).getTime(), end = L.pk(L.addDays(k, 1)).getTime(), now = Date.now(), all = L.instances(store.tasks, k, k).sort((a, b) => a.due - b.due);
-  const timed = all.filter(i => i.t.time).map(i => ({ i, s: i.due, e: i.due + Math.max(i.t.est || 30, 30) * 60000 })), work = S.work ? L.workPeriods(S, k) : [];
-  calsWant(k); const phone = phoneOn(k, all), whole = e => e.a || (e.s <= base && e.e >= end);
+const H1 = 3600000, tight = s => s.replace(/([\d០-៩]) /g, '$1\u00a0');       // "2:00 PM" stays on one line
+function lineOf(k) {
+  const base = L.pk(k).getTime(), end = L.pk(L.addDays(k, 1)).getTime(), all = L.instances(store.tasks, k, k).sort((a, b) => a.due - b.due), phone = phoneOn(k, all), whole = e => e.a || (e.s <= base && e.e >= end);
+  const timed = all.filter(i => i.t.time).map(i => ({ i, s: i.due, e: i.due + Math.max(i.t.est || 30, 30) * 60000 }));
   for (const e of phone) if (!whole(e)) timed.push({ p: e, s: Math.max(e.s, base), e: Math.min(end, Math.max(e.e, e.s + 1800000)) });
-  timed.sort((x, y) => x.s - y.s);
-  $('#mon').textContent = I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' });
-  const hr = ms => (ms - base) / H1, tight = s => s.replace(/([\d០-៩]) /g, '$1\u00a0');       // "2:00 PM" stays on one line
-  let a = 7, b = 21; for (const x of [...timed.map(x => [x.s, x.e]), ...work.map(p => [p.rs, p.re])]) { a = Math.min(a, Math.floor(hr(x[0]))); b = Math.max(b, Math.ceil(hr(x[1]))); }
-  a = Math.max(0, a); b = Math.min(24, b);
-  const y = ms => Math.round((Math.min(b, Math.max(a, hr(ms))) - a) * PX), hn = hol(k), loose = all.filter(i => !i.t.time);
-  let h = `<div class="tlt">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${phone.filter(whole).map(e => phChip(e, k)).join('')}${loose.map(i => `<span class="chip${i.done ? ' done' : ''}" data-id="${esc(i.t.id)}" data-k="${i.k}" data-key="${esc(i.key)}"><i style="background:${esc((catOf(i.t.cat) || {}).color || 'var(--hot)')}"></i><span>${esc(i.t.title)}</span></span>`).join('')}</div>`;
-  if (k >= L.todayKey() && L.planTasks(store.tasks, k).length) h += `<button class="btn sm planb" data-plan="${k}">🗓 ${esc(t('planDay'))}</button>`;
-  h += `<div class="tline" data-a="${a}" style="height:${(b - a) * PX}px">`;
-  for (let i = a; i < b; i++) h += `<div class="tlh" style="top:${(i - a) * PX}px"><small class="num">${esc(hh(i))}</small></div>`;
-  h += work.map(p => `<div class="tlw" style="top:${y(p.rs)}px;height:${y(p.re) - y(p.rs)}px"><small>💼</small></div>`).join('');
-  h += L.lanes(timed).map(x => { const top = y(x.s), at = `top:${top}px;height:${Math.max(Math.round(PX * .46), y(x.e) - top - 2)}px;left:calc(3.9rem + (100% - 3.9rem) * ${x.lane / x.of});width:calc((100% - 3.9rem) / ${x.of} - 3px);`;
-    if (x.p) return `<button class="tlb pe" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, k)))}</small></button>`;
+  return { k, base, timed: timed.sort((x, y) => x.s - y.s), loose: all.filter(i => !i.t.time), days: phone.filter(whole), work: S.work ? L.workPeriods(S, k) : [], hr: ms => (ms - base) / H1 };
+}
+/* From 7 to 21, or longer when something is earlier or later. */
+function hoursOf(lines) {
+  let a = 7, b = 21; for (const d of lines) for (const [s, e] of [...d.timed.map(x => [x.s, x.e]), ...d.work.map(p => [p.rs, p.re])]) { a = Math.min(a, Math.floor(d.hr(s))); b = Math.max(b, Math.ceil(d.hr(e))); }
+  return [Math.max(0, a), Math.min(24, b)];
+}
+function lineHtml(d, a, b, left) {                 // left: the room for the hours
+  const y = ms => Math.round((Math.min(b, Math.max(a, d.hr(ms))) - a) * PX), now = Date.now();
+  let h = `<div class="tline" data-a="${a}" data-k="${d.k}" data-drop style="height:${(b - a) * PX}px;--l:${left}">`;
+  for (let i = a; i < b; i++) h += `<div class="tlh" style="top:${(i - a) * PX}px">${left === '0px' ? '' : `<small class="num">${esc(hh(i))}</small>`}</div>`;
+  h += d.work.map(p => `<div class="tlw" style="top:${y(p.rs)}px;height:${y(p.re) - y(p.rs)}px"><small>💼</small></div>`).join('');
+  h += L.lanes(d.timed).map(x => { const top = y(x.s), at = `top:${top}px;height:${Math.max(Math.round(PX * .46), y(x.e) - top - 2)}px;left:calc(var(--l) + (100% - var(--l)) * ${x.lane / x.of});width:calc((100% - var(--l)) / ${x.of} - 3px);`;
+    if (x.p) return `<button class="tlb pe" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, d.k)))}</small></button>`;
     const c = catOf(x.i.t.cat); return `<button class="tlb${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(tight(I.fTime(x.i.t.time)))}</small></button>`; }).join('');
-  if (k === L.todayKey(now)) h += `<div class="tln" id="tl-now" data-base="${base}" style="top:${y(now)}px"${hr(now) < a || hr(now) > b ? ' hidden' : ''}></div>`;
-  box.innerHTML = h + `</div><p class="hint tlhint">${esc(t('tlHint'))}</p>`;
+  if (d.k === L.todayKey(now)) h += `<div class="tln" id="tl-now" data-base="${d.base}" style="top:${y(now)}px"${d.hr(now) < a || d.hr(now) > b ? ' hidden' : ''}></div>`;
+  return h + '</div>';
+}
+function dayView(box) {
+  const k = ui.sel, hn = hol(k); calsWant(k);
+  const d = lineOf(k), [a, b] = hoursOf([d]);
+  $('#mon').textContent = I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' });
+  box.innerHTML = `<div class="tlt">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${d.days.map(e => phChip(e, k)).join('')}${d.loose.map(i => chip(i)).join('')}</div>` +
+    (k >= L.todayKey() && L.planTasks(store.tasks, k).length ? `<button class="btn sm planb" data-plan="${k}">🗓 ${esc(t('planDay'))}</button>` : '') +
+    lineHtml(d, a, b, '3.9rem') + `<p class="hint tlhint">${esc(t('tlHint'))}</p>`;
+}
+/* The week on a big screen: the days, what lasts all day, and a time line for each day. */
+function weekPlan(box, from) {
+  const today = L.todayKey(), days = [0, 1, 2, 3, 4, 5, 6].map(i => lineOf(L.addDays(from, i))), [a, b] = hoursOf(days);
+  const head = days.map(({ k }) => { const mo = moon(k), hn = hol(k); return `<button class="wkd${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}" data-k="${k}" data-drop><small>${esc(I.fDate(k, { weekday: 'short' }))}</small><b>${I.num(L.pk(k).getDate())}</b>${moonDay(mo)}</button>`; });
+  const rows = days.map(d => { const hn = hol(d.k); return `<div data-k="${d.k}" data-drop>${hn ? `<span class="holtag" title="${esc(hn)}">${esc(hn)}</span>` : ''}${d.days.map(e => phChip(e, d.k)).join('')}${d.loose.map(i => chip(i)).join('')}</div>`; });
+  let hours = ''; for (let i = a; i < b; i++) hours += `<small class="num" style="top:${(i - a) * PX}px">${esc(hh(i).replace(/:(?:00|០០)(?=\s)/, ''))}</small>`;
+  box.innerHTML = `<div class="wkp"><div class="wkh"><i></i>${head.join('')}</div><div class="wka"><small>${esc(t('allDay'))}</small>${rows.join('')}</div>` +
+    `<div class="wkt"><div class="wkn">${hours}</div>${days.map(d => lineHtml(d, a, b, '0px')).join('')}</div></div><p class="hint tlhint">${esc(t('wkHint'))}</p>`;
 }
 function calNav(dir) {
   const mode = S.calMode || 'month';
@@ -549,7 +597,7 @@ function renderList() {
   const lateN = L.lateList(store.tasks, now).length;
   $('#tab-late').innerHTML = esc(t('tLate')) + (lateN ? `<em>${I.num(lateN)}</em>` : '');
   const left = {}; for (const x of store.tasks) if (!x.deleted && x.kind !== 'event' && (x.repeat || !x.done)) left[x.cat] = (left[x.cat] || 0) + 1;
-  $('#cats').innerHTML = `<button data-c="${STAR}" aria-pressed="${ui.cat === STAR}" aria-label="${esc(t('starred'))}">${STARI}</button><button data-c="" aria-pressed="${!ui.cat}">${esc(t('allTasks'))}</button>` +
+  $('#cats').innerHTML = `<button data-c="${STAR}" aria-pressed="${ui.cat === STAR}" aria-label="${esc(t('starred'))}">${STARI}<span class="wo">${esc(t('starred'))}</span></button><button data-c="" aria-pressed="${!ui.cat}">${esc(t('allTasks'))}</button>` +
     store.cats.map(c => `<button data-c="${esc(c.id)}" aria-pressed="${ui.cat === c.id}"><i style="background:${esc(c.color)}"></i>${esc(catName(c))}${left[c.id] ? `<small class="num">${I.num(left[c.id])}</small>` : ''}</button>`).join('') +
     `<button data-newlist>+ ${esc(t('newList'))}</button>`;
   $('#lh').textContent = ui.page === 'today' ? t('todayTasks') : ui.view === 'day' ? I.fDate(ui.sel, { weekday: 'long', month: 'long', day: 'numeric' }) :
@@ -670,15 +718,17 @@ function moveOne(x, k, to, time) {
   const before = snapshot(), now = Date.now(), c = L.normTask(JSON.parse(JSON.stringify(x)));
   Object.assign(c, { id: L.uid(), repeat: null, date: to, time, doneOn: {}, snooze: {}, skip: undefined, pin: false, ord: null, focusMin: 0, created: now, up: now }); delete c.skip;
   x.skip = Object.assign({}, x.skip, { [k]: 1 }); delete x.snooze[k]; x.up = now; store.tasks.push(c);
-  persist(); renderAll(); withUndo(t('movedOne', { d: to === k ? I.fTime(time) : I.fDate(to) }) + clashNote(c, to), before);
+  persist(); renderAll(); withUndo(t('movedOne', { d: movedText(k, x.time, to, time) }) + clashNote(c, to), before);
   return true;
 }
-function moveTask(x, k) {
-  if (!L.single(x) || !L.validKey(k) || x.date === k) return false;
-  const before = snapshot();
-  x.date = k; x.snooze = {}; x.up = Date.now();
-  persist(); renderAll();
-  withUndo(t('movedTo', { d: I.fDate(k) }), before);
+const movedText = (k, was, to, time) => [to === k ? '' : I.fDate(to), time === was ? '' : I.fTime(time)].filter(Boolean).join(' · ');
+/* The task of day k goes to another day, another time or both. Of a repeating task only that day moves. */
+function moveTo(x, k, to, time = x.time) {
+  if (!L.single(x)) return moveOne(x, k, to, time);
+  if (!L.validKey(to) || (x.date === to && x.time === time)) return false;
+  const before = snapshot(), msg = movedText(x.date, x.time, to, time);
+  Object.assign(x, { date: to, time, snooze: {}, up: Date.now() });
+  persist(); renderAll(); withUndo(t('movedTo', { d: msg }) + (time ? clashNote(x, to) : ''), before);
   return true;
 }
 function newTask(o) {
@@ -1174,44 +1224,69 @@ function toast(msg, undo) {
 /* ---------- gestures: swipe rows, long-press to drag, long-press days ---------- */
 const G = { el: null, x: 0, y: 0, mode: null, timer: 0, item: null, drop: null, kind: null };
 function gStart(e) {
-  if (e.button > 0 || ui.select) return;
+  G.mouse = e.pointerType === 'mouse'; if (e.button > 0 || ui.select) return;
   const row = e.target.closest('#list .row, #calbody .chip, #calbody .day, #calbody .tlb');
   if (!row || row.classList.contains('pe')) return;
   G.el = row; G.x = e.clientX; G.y = e.clientY; G.mode = null; G.kind = row.classList.contains('day') ? 'day' : 'task';
   clearTimeout(G.timer);
-  G.timer = setTimeout(() => {
-    if (G.mode) return;
-    if (G.kind === 'day') { G.mode = 'press'; N.vibrate(25); ui.suppress = Date.now(); openEdit(null, row.dataset.k); return; }
-    const x = byId(row.dataset.id); if (!x) return;
-    if (plain() && !row.classList.contains('done')) { G.mode = 'order'; G.moved = false; row.classList.add('lift'); $('#list').classList.add('ordering'); N.vibrate(30); return; }
-    if (ui.page !== 'cal') { G.mode = 'press'; ui.suppress = Date.now(); N.vibrate(25); ui.select = true; ui.picked = new Set([row.dataset.key]); renderList(); return; }
-    G.k = row.dataset.k;
-    if (!L.single(x) && (!G.k || L.isDone(x, G.k))) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
-    if (row.classList.contains('tlb')) {
-      G.mode = 'slide'; G.item = x; G.m0 = G.m = +x.time.slice(0, 2) * 60 + +x.time.slice(3); G.y0 = e.clientY + scrollY; G.py = e.clientY; row.classList.add('lift'); N.vibrate(30); return;
-    }
-    G.mode = 'drag'; G.item = x; N.vibrate(30);
-    const g = $('#ghost'); g.textContent = x.title + '  ·  ' + t('dragHint'); g.hidden = false;
-    g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
-  }, 450);
+  G.timer = setTimeout(gHold, 450);
+}
+/* Held for a moment (or with a mouse: moved with the button down): a day gets a new task, a task can be moved or picked. */
+function gHold() {
+  const row = G.el; if (G.mode || !row) return;
+  if (G.kind === 'day') { G.mode = 'press'; N.vibrate(25); ui.suppress = Date.now(); openEdit(null, row.dataset.k); return; }
+  const x = byId(row.dataset.id); if (!x) return;
+  if (plain() && !row.classList.contains('done')) { G.mode = 'order'; G.moved = false; row.classList.add('lift'); $('#list').classList.add('ordering'); N.vibrate(30); return; }
+  if (ui.page !== 'cal') { G.mode = 'press'; ui.suppress = Date.now(); N.vibrate(25); ui.select = true; ui.picked = new Set([row.dataset.key]); renderList(); return; }
+  G.k = row.dataset.k;
+  if (!L.single(x) && (!G.k || L.isDone(x, G.k))) { toast(t('repeats') + ': ' + I.repeatLabel(x.repeat)); G.mode = 'press'; ui.suppress = Date.now(); return; }
+  if (row.classList.contains('tlb')) {
+    G.mode = 'slide'; G.item = x; G.m0 = G.m = +x.time.slice(0, 2) * 60 + +x.time.slice(3); G.y0 = G.y + scrollY; G.py = G.y; row.classList.add('lift'); N.vibrate(30); return;
+  }
+  G.mode = 'drag'; G.item = x; N.vibrate(30);
+  const g = $('#ghost'); g.textContent = x.title + '  ·  ' + t('dragHint'); g.hidden = false;
+  g.style.left = G.x + 'px'; g.style.top = G.y + 'px';
 }
 /* Day view: the held task slides along the time line in steps of 15 minutes; near the edges the page scrolls. */
-function slideMove(y) {
-  G.py = y; const line = G.el.parentNode; if (!line) return;
+function slideMove(x, y) {
+  G.px = x; G.py = y; let line = G.el.parentNode; if (!line) return;
+  const to = $$('#calbody .tline').find(l => { const r = l.getBoundingClientRect(); return x >= r.left && x < r.right; });
+  if (to && to !== line) { to.appendChild(G.el); G.el.style.left = 'var(--l)'; G.el.style.width = 'calc(100% - var(--l) - 3px)'; line = to; }        // another day of the week
   const a = +line.dataset.a, b = a + line.offsetHeight / PX, m = G.m0 + Math.round((y + scrollY - G.y0) / PX * 4) * 15;
   G.m = Math.max(a * 60, Math.min(b * 60 - 15, m));
   G.el.style.top = Math.round((G.m / 60 - a) * PX) + 'px';
   G.el.querySelector('small').textContent = I.fTime(L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60));
+  gRoll('slide', () => slideMove(G.px, G.py));
+}
+/* While something is dragged, the page scrolls near the upper and lower edge. again() moves it along with the page. */
+function gRoll(mode, again) {
   if (!G.roll) G.roll = setInterval(() => {
-    if (G.mode !== 'slide') { clearInterval(G.roll); G.roll = 0; return; }
-    const d = G.py < 110 ? -9 : G.py > innerHeight - 130 ? 9 : 0;
-    if (d) { window.scrollBy(0, d); slideMove(G.py); }
+    if (G.mode !== mode) { clearInterval(G.roll); G.roll = 0; return; }
+    const wide = document.documentElement.hasAttribute('data-wide'), days = ui.page === 'cal' && $('#calbody .wkh'), top = days ? days.getBoundingClientRect().bottom : wide ? 80 : 110;
+    const d = G.py < top ? -9 : G.py > innerHeight - (wide ? 40 : 130) ? 9 : 0;
+    if (d) { window.scrollBy(0, d); again(); }
   }, 16);
 }
-function moveTime(x, time, k) {
-  if (!L.single(x)) { moveOne(x, k, k, time); return; }
-  const before = snapshot(); x.time = time; x.snooze = {}; x.up = Date.now();
-  persist(); renderAll(); withUndo(t('movedTo', { d: I.fTime(time) }) + clashNote(x, x.date), before);
+/* A task held above the calendar: the day or the hour under it is where it goes. */
+function dragMove(x, y) {
+  G.px = x; G.py = y;
+  const g = $('#ghost'); g.style.left = x + 'px'; g.style.top = y + 'px';
+  const over = document.elementFromPoint(x, y), d = over && over.closest('[data-drop]');
+  if (G.drop !== d) { G.drop && G.drop.classList.remove('drop'); G.drop = d; d && d.classList.add('drop'); }
+  gRoll('drag', () => dragMove(G.px, G.py));
+}
+/* The drag is over and nothing changes: Android took the touch away, or Esc was pressed. */
+function gCancel() {
+  clearTimeout(G.timer); clearInterval(G.roll); G.roll = 0;
+  if (G.mode === 'order') orderEnd(false); else if (G.mode === 'slide') renderCal();
+  if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); }
+  if (G.drop) G.drop.classList.remove('drop');
+  $('#ghost').hidden = true; G.el = G.mode = G.drop = G.item = null;
+}
+/* The time at this height of a time line, in steps of 15 minutes. */
+function timeAt(line, y) {
+  const m = Math.round((+line.dataset.a + (y - line.getBoundingClientRect().top) / PX) * 4) * 15, c = Math.max(0, Math.min(1425, m));
+  return L.pad(Math.floor(c / 60)) + ':' + L.pad(c % 60);
 }
 /* Own order: the held row moves through the list under the finger; near the edges the page scrolls. */
 function orderMove(y) {
@@ -1221,11 +1296,7 @@ function orderMove(y) {
     const r = row.getBoundingClientRect(), after = y > r.top + r.height / 2, ref = after ? row.nextSibling : row;
     if (ref !== G.el && !(after && row.nextElementSibling === G.el) && !(!after && row.previousElementSibling === G.el)) { row.parentNode.insertBefore(G.el, ref); G.moved = true; }
   }
-  if (!G.roll) G.roll = setInterval(() => {
-    if (G.mode !== 'order') { clearInterval(G.roll); G.roll = 0; return; }
-    const d = G.py < 110 ? -9 : G.py > innerHeight - 130 ? 9 : 0;
-    if (d) { window.scrollBy(0, d); orderMove(G.py); }
-  }, 16);
+  gRoll('order', () => orderMove(G.py));
 }
 function orderEnd(save) {
   const el = G.el; clearInterval(G.roll); G.roll = 0;
@@ -1239,14 +1310,13 @@ function orderEnd(save) {
 function gMove(e) {
   if (!G.el) return;
   if (G.mode === 'order') return orderMove(e.clientY);
-  if (G.mode === 'slide') return slideMove(e.clientY);
+  if (G.mode === 'slide') return slideMove(e.clientX, e.clientY);
   const dx = e.clientX - G.x, dy = e.clientY - G.y;
-  if (G.mode === 'drag') {
-    const g = $('#ghost'); g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
-    const over = document.elementFromPoint(e.clientX, e.clientY), d = over && over.closest('[data-drop]');
-    if (G.drop !== d) { G.drop && G.drop.classList.remove('drop'); G.drop = d; d && d.classList.add('drop'); }
-    return;
+  if (G.mouse && !G.mode && Math.hypot(dx, dy) > 6) {            // a mouse does not swipe; it drags at once
+    clearTimeout(G.timer);
+    if (G.kind === 'day' || !(ui.page === 'cal' || plain())) G.mode = 'scroll'; else { gHold(); if (G.mode !== 'drag') return; }
   }
+  if (G.mode === 'drag') return dragMove(e.clientX, e.clientY);
   if (!G.mode && G.kind === 'task' && G.el.classList.contains('row') && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) G.mode = 'swipe';
   else if (!G.mode && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) { clearTimeout(G.timer); G.mode = 'scroll'; }
   if (G.mode === 'swipe') {
@@ -1256,7 +1326,7 @@ function gMove(e) {
 }
 function gEnd(e) {
   clearTimeout(G.timer);
-  const el = G.el; if (!el) return;
+  const el = G.el; if (!el) { if (G.esc) ui.suppress = Date.now(); G.esc = false; return; }
   const dx = (e.clientX || G.x) - G.x;
   if (G.mode === 'swipe') {
     el.style.transform = ''; el.classList.remove('swr', 'swl'); ui.suppress = Date.now();
@@ -1265,19 +1335,20 @@ function gEnd(e) {
     else if (x && dx < -90) trashTask(x);
   } else if (G.mode === 'order') { ui.suppress = Date.now(); orderEnd(true); }
   else if (G.mode === 'slide') {
-    ui.suppress = Date.now(); clearInterval(G.roll); G.roll = 0;
-    if (G.m !== G.m0) moveTime(G.item, L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60), G.k); else renderCal();
+    ui.suppress = Date.now();
+    const to = el.parentNode ? el.parentNode.dataset.k : G.k; if (!moveTo(G.item, G.k, to, L.pad(Math.floor(G.m / 60)) + ':' + L.pad(G.m % 60))) renderCal();
   }
   else if (G.mode === 'drag') {
     $('#ghost').hidden = true; ui.suppress = Date.now();
-    if (G.drop) { G.drop.classList.remove('drop'); if (L.single(G.item)) moveTask(G.item, G.drop.dataset.k); else moveOne(G.item, G.k, G.drop.dataset.k, G.item.time); }
+    if (G.drop) { G.drop.classList.remove('drop'); moveTo(G.item, G.k, G.drop.dataset.k, G.drop.matches('.tline') ? timeAt(G.drop, e.clientY) : G.item.time); }        // on a time line it gets that time
   }
-  G.el = null; G.mode = null; G.drop = null; G.item = null;
+  else if (G.mouse && G.mode === 'scroll') ui.suppress = Date.now();          // the mouse was moved with the button down: not a click
+  clearInterval(G.roll); G.roll = 0; G.el = G.mode = G.drop = G.item = null;
 }
 document.addEventListener('pointerdown', gStart);
 document.addEventListener('pointermove', gMove);
 document.addEventListener('pointerup', gEnd);
-document.addEventListener('pointercancel', () => { clearTimeout(G.timer); if (G.mode === 'order') orderEnd(false); if (G.mode === 'slide') { clearInterval(G.roll); G.roll = 0; renderCal(); } if (G.el) { G.el.style.transform = ''; G.el.classList.remove('swr', 'swl'); } $('#ghost').hidden = true; G.el = null; G.mode = null; });
+document.addEventListener('pointercancel', gCancel);
 document.addEventListener('touchmove', e => { if (G.mode === 'drag' || G.mode === 'swipe' || G.mode === 'order' || G.mode === 'slide') e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => { if (e.target.closest('#list, #calbody')) e.preventDefault(); });
 const suppressed = () => Date.now() - ui.suppress < 400;
@@ -1945,14 +2016,18 @@ $('#calbody').addEventListener('click', e => {
   const tl = e.target.closest('.tline');
   if (tl && !e.target.closest('.tlb')) {          // an empty place on the time line: a new task at that half hour
     const m = Math.max(0, Math.min(1410, Math.floor((+tl.dataset.a + (e.clientY - tl.getBoundingClientRect().top) / PX) * 2) * 30));
-    openEdit(null, ui.sel); $('#e-time').value = L.pad(Math.floor(m / 60)) + ':' + L.pad(m % 60); return;
+    openEdit(null, tl.dataset.k); $('#e-time').value = L.pad(Math.floor(m / 60)) + ':' + L.pad(m % 60); return;
   }
   const chip = e.target.closest('.chip, .ag button, .tlb');
   if (chip) { const x = byId(chip.dataset.id); if (x) openEdit(x, chip.dataset.k); return; }
   const ym = e.target.closest('.ym');
   if (ym) { ui.month = new Date(ui.month.getFullYear(), +ym.dataset.mon, 1); S.calMode = 'month'; persist(); renderCal(); return; }
   const d = e.target.closest('[data-k]');
-  if (d) { ui.sel = d.dataset.k; ui.view = 'day'; renderAll(); }
+  if (!d) return;
+  const k = d.dataset.k, twice = e.detail && G.mouse && ui.sel === k && Date.now() - ui.clickAt < 450; ui.clickAt = Date.now();       // no dblclick event: the first click draws the day again
+  ui.sel = k; ui.view = 'day'; renderAll();
+  if (!e.detail) { const n = $(`#calbody [data-k="${k}"]`); if (n) n.focus(); }                 // chosen with the keyboard: it stays there
+  if (twice) openEdit(null, k);
 });
 $('#h-main').addEventListener('click', () => {
   const h = heroItem(Date.now()); if (!h) return openEdit(null, L.todayKey());
@@ -2017,7 +2092,33 @@ $('#e-focus').addEventListener('click', leave(openFocus));
 $('#p-later').addEventListener('click', e => { const b = e.target.closest('[data-snz]'); if (b) snooze(b.dataset.snz); });
 $('#f-go').addEventListener('click', focusGo);
 $('#f-stop').addEventListener('click', focusStop);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) dismiss(); });
+/* ---------- a mouse and a keyboard ---------- */
+/* One key each, only while nothing is typed and no panel is open. By place on the keyboard (e.code), so they also work with a Khmer layout. */
+const KEYS = {
+  KeyN: () => openEdit(null, newDate()), KeyQ: () => { if (ui.page === 'cal') setPage('today'); $('#qa-in').focus(); },
+  Slash: () => { setPage('tasks'); $('#q').focus(); }, KeyT: () => { if (ui.page === 'cal') $('#todayb').click(); else setPage('today'); },
+  Digit1: () => setPage('today'), Digit2: () => setPage('cal'), Digit3: () => setPage('tasks'),
+  KeyM: () => calView('month'), KeyW: () => calView('week'), KeyD: () => calView('day'), KeyA: () => calView('agenda'), KeyY: () => calView('year'),
+  PageUp: () => calOnly(() => calNav(-1)), PageDown: () => calOnly(() => calNav(1)),
+  ArrowLeft: () => calOnly(() => calStep(-1)), ArrowRight: () => calOnly(() => calStep(1)), ArrowUp: () => calStep(-7), ArrowDown: () => calStep(7),
+  KeyS: openSettings
+};
+function calView(m) { S.calMode = m; ui.month = firstOfMonth(ui.sel); persist(); setPage('cal', ui.sel); }
+const calOnly = fn => { if (ui.page !== 'cal') return false; fn(); };
+/* The arrows go from day to day; up and down from week to week, but only in the month: elsewhere they scroll the page. */
+function calStep(n) {
+  const m = S.calMode || 'month'; if (ui.page !== 'cal' || (Math.abs(n) > 1 && m !== 'month')) return false;
+  if (m === 'agenda' || m === 'year') return calNav(n);
+  goTo(L.addDays(ui.sel, n)); renderAll();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (G.el && G.mode) { gCancel(); G.esc = true; } else if (!$('#sheet').hidden) dismiss(); else if (ui.select) endSelect(); else if (e.target.matches('main input')) e.target.blur(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ui.panel === 'p-edit') { e.preventDefault(); $('#p-edit').requestSubmit(); return; }
+  if (!ui.ready || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !$('#sheet').hidden || !$('#lock').hidden || !$('#ob').hidden || e.target.matches('input,select,textarea')) return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('#calbody [role=button]')) { e.preventDefault(); e.target.click(); return; }
+  if (e.shiftKey || (e.repeat && !/^Arrow|^Page/.test(e.code))) return;
+  const f = KEYS[e.code]; if (f && f() !== false) e.preventDefault();
+});
 
 /* Android hooks */
 window.onBack = () => {
@@ -2086,6 +2187,8 @@ function kbCheck() {
   document.body.classList.toggle('kb', typing(document.activeElement) && h < fullH * 0.8);
 }
 window.addEventListener('resize', kbCheck);
+let fitT = 0;
+window.addEventListener('resize', () => { if (S && room()) { clearTimeout(fitT); fitT = setTimeout(renderCal, 60); } });
 window.addEventListener('orientationchange', () => { fullH = 0; setTimeout(kbCheck, 300); });
 document.addEventListener('focusin', () => setTimeout(kbCheck, 350));
 document.addEventListener('focusout', () => setTimeout(kbCheck, 60));

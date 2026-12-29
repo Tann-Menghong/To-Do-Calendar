@@ -49,7 +49,7 @@ const D = {
   h24: ['24-hour clock (18:30)', 'នាឡិកា ២៤ ម៉ោង (18:30)'],
   lunar: ['Show the Khmer lunar calendar and holy days', 'បង្ហាញប្រតិទិនចន្ទគតិ និងថ្ងៃសីល'],
   lunarNote: ['The small moons on the calendar are holy days: 8 waxing, 15 waxing, 8 waning and the last day of the moon month.', 'រូបព្រះចន្ទតូចៗលើប្រតិទិនជាថ្ងៃសីល៖ ៨កើត ១៥កើត ៨រោច និង ១៥រោច (ឬ ១៤រោច ក្នុងខែដាច់)។'],
-  moonUp: ['{d} waxing, {m}', '{d}កើត ខែ{m}'], moonDown: ['{d} waning, {m}', '{d}រោច ខែ{m}'], holyDay: ['Holy day', 'ថ្ងៃសីល'], beY: ['BE {y}', 'ព.ស. {y}'],
+  moonUp: ['{d} waxing, {m}', '{d}កើត ខែ{m}'], moonDown: ['{d} waning, {m}', '{d}រោច ខែ{m}'], moonUpS: ['{d} waxing', '{d}កើត'], moonDownS: ['{d} waning', '{d}រោច'], holyDay: ['Holy day', 'ថ្ងៃសីល'], beY: ['BE {y}', 'ព.ស. {y}'],
   phCalT: ['Calendars on this phone', 'ប្រតិទិនក្នុងទូរស័ព្ទនេះ'], phCal: ['Show their events here', 'បង្ហាញព្រឹត្តិការណ៍របស់ពួកវានៅទីនេះ'],
   phCalNote: ['For example Google Calendar. The app only reads the events. They are not in backups, not synced and not given to the AI.', 'ឧទាហរណ៍ Google Calendar។ កម្មវិធីគ្រាន់តែអានព្រឹត្តិការណ៍ប៉ុណ្ណោះ។ វាមិនចូលក្នុងការបម្រុងទុក មិនធ្វើសមកាលកម្ម និងមិនផ្តល់ទៅ AI ទេ។'],
   phCalNone: ['There is no calendar on this phone yet.', 'មិនទាន់មានប្រតិទិនក្នុងទូរស័ព្ទនេះទេ។'], phCalNo: ['Android has not allowed it. Tap "Open app settings", then Permissions > Calendar > Allow.', 'Android មិនទាន់អនុញ្ញាតទេ។ ចុច «បើកការកំណត់កម្មវិធី» រួច ការអនុញ្ញាត > ប្រតិទិន > អនុញ្ញាត។'],
@@ -256,6 +256,7 @@ const D = {
   remDue: ['Due {t}', 'ដល់កំណត់ {t}'], sumTitle: ['Today: {n} tasks', 'ថ្ងៃនេះ៖ {n} ការងារ'], sumTitle1: ['Today: {n} task', 'ថ្ងៃនេះ៖ {n} ការងារ'],
   late1: ['overdue', 'ហួសកំណត់'], focusOn: ['Focusing on {t}', 'កំពុងផ្តោតលើ {t}'], focusFree: ['Focus session', 'ពេលផ្តោតអារម្មណ៍'],
   minutesW: ['minutes', 'នាទី'], doneOf: ['{a}/{b}', '{a}/{b}'], noTitle: ['Add a title first', 'សូមបញ្ចូលចំណងជើងសិន'],
+  wkHint: ['Click an empty place to add a task at that time. Drag a task to another time or day.', 'ចុចកន្លែងទំនេរ ដើម្បីបន្ថែមការងារនៅម៉ោងនោះ។ អូសការងារទៅម៉ោង ឬថ្ងៃផ្សេង។'],
   dragHint: ['Drop on a day to move', 'ទម្លាក់លើថ្ងៃដើម្បីផ្លាស់'], loadFail: ['Loading took too long', 'ផ្ទុកយូរពេក']
 };
 
@@ -297,9 +298,9 @@ function fDate(k, o = { weekday: 'short', month: 'short', day: 'numeric' }) {
 function fTime(s) { return s ? fClock(TL.hm(new Date(2000, 0, 1), s)) || s : t('allDay'); }
 function fClock(d) { return S.h24 && !isNaN(d) ? num(TL.pad(d.getHours()) + ':' + TL.pad(d.getMinutes())) : fmt(d, { hour: 'numeric', minute: '2-digit' }); }
 function fMonth(d) { return fmt(d, { month: 'long', year: 'numeric' }); }
-function fWeekdays(start) {
+function fWeekdays(start, long) {
   const out = [];
-  for (let i = 0; i < 7; i++) out.push(fmt(new Date(2026, 1, 1 + ((start + i) % 7)), { weekday: 'narrow' })); // Feb 1 2026 = Sunday
+  for (let i = 0; i < 7; i++) out.push(fmt(new Date(2026, 1, 1 + ((start + i) % 7)), { weekday: long ? 'long' : 'narrow' })); // Feb 1 2026 = Sunday
   return out;
 }
 function remLabel(m) {
