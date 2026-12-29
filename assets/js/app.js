@@ -140,7 +140,9 @@ function applyTheme() {
   r.dataset.theme = d ? 'dark' : 'light';
   r.style.setProperty('--hot', d ? ac[2] : ac[0]);
   r.style.setProperty('--hot2', d ? ac[3] : ac[1]);
-  r.style.setProperty('--fs', (S.size || 100) / 100);
+  const fs = (S.size || 100) / 100, z = N.fontScale();         // the phone's own font size comes on top (Android adds it by itself)
+  r.style.setProperty('--fs', fs); r.style.setProperty('--z', z);
+  r.toggleAttribute('data-big', fs * z > 1.2); PX = Math.round(56 * Math.max(1, fs * z));
   r.lang = S.lang === 'km' ? 'km' : 'en';
   syncBars();
 }
@@ -344,7 +346,7 @@ function phTime(e, k, short) {
   return e.a || (!s && !z) ? t('allDay') : s && z ? clock(e.s) + (e.e > e.s && !short ? ' – ' + clock(e.e) : '') : s ? clock(e.s) + ' →' : '→ ' + clock(e.e);
 }
 const phRow = (e, k) => `<li class="phr"><button ${phAt(e)}><em class="num">${esc(phTime(e, k))}</em><span>${esc(phName(e))}${e.p ? `<small>${esc(e.p)}</small>` : ''}</span></button></li>`;
-const phChip = (e, k) => `<span class="chip ph" role="button" tabindex="0" ${phAt(e)}><i></i><span>${esc((e.a ? '' : phTime(e, k, true) + ' ') + phName(e))}</span></span>`;
+const phChip = (e, k) => `<span class="chip pe" role="button" tabindex="0" ${phAt(e)}><i></i><span>${esc((e.a ? '' : phTime(e, k, true) + ' ') + phName(e))}</span></span>`;
 /* The day's tasks and those events together, in the order of time. finished: the finished tasks are at the end of the list. */
 function together(items, evs, row, phone, finished) {
   const ev = evs.slice(); let h = '';
@@ -358,7 +360,7 @@ function dots(list, evs = []) {
   const open = list.filter(i => !i.done).sort((a, b) => b.t.prio - a.t.prio).slice(0, 3);
   const done = list.filter(i => i.done).slice(0, 3 - open.length);
   return open.map(i => { const c = catOf(i.t.cat); return `<u class="p${i.t.prio}"${c && i.t.prio === 1 ? ` style="background:${esc(c.color)}"` : ''}></u>`; }).join('') + '<u class="d"></u>'.repeat(done.length) +
-    evs.slice(0, Math.max(1, 3 - open.length - done.length)).map(e => `<u class="ph" style="${phC(e)}"></u>`).join('');
+    evs.slice(0, Math.max(1, 3 - open.length - done.length)).map(e => `<u class="pe" style="${phC(e)}"></u>`).join('');
 }
 function renderCal() {
   const mode = S.calMode || 'month', today = L.todayKey();
@@ -399,7 +401,7 @@ function renderCal() {
       if (!list.length && !hn && !ph.length) continue;
       h += `<h3>${esc(I.fDate(k, { weekday: 'long', month: 'short', day: 'numeric' }))}${hn ? `<small>${esc(hn)}</small>` : ''}${holyTag(k)}</h3>` +
         together(list, ph, i => `<button data-id="${esc(i.t.id)}" data-k="${i.k}"><em>${esc(I.fTime(i.t.time))}</em><span${i.done ? ' style="text-decoration:line-through;opacity:.6"' : ''}>${esc(i.t.title)}</span></button>`,
-          e => `<button class="ph" ${phAt(e)}><em>${esc(phTime(e, k, true))}</em><span>${esc(phName(e))}</span></button>`);
+          e => `<button class="pe" ${phAt(e)}><em>${esc(phTime(e, k, true))}</em><span>${esc(phName(e))}</span></button>`);
     }
     box.innerHTML = `<div class="ag">${h || `<p class="note">${esc(t('eUp'))}</p>`}</div>`;
   } else {
@@ -419,7 +421,7 @@ function renderCal() {
   }
 }
 /* One day on a time line: work hours shaded, tasks as tall as the time they need, a line for now. */
-const PX = 56;
+let PX = 56;                                       // the height of an hour, more with large text
 function dayView(box) {
   const k = ui.sel, H1 = 3600000, base = L.pk(k).getTime(), end = L.pk(L.addDays(k, 1)).getTime(), now = Date.now(), all = L.instances(store.tasks, k, k).sort((a, b) => a.due - b.due);
   const timed = all.filter(i => i.t.time).map(i => ({ i, s: i.due, e: i.due + Math.max(i.t.est || 30, 30) * 60000 })), work = S.work ? L.workPeriods(S, k) : [];
@@ -427,7 +429,7 @@ function dayView(box) {
   for (const e of phone) if (!whole(e)) timed.push({ p: e, s: Math.max(e.s, base), e: Math.min(end, Math.max(e.e, e.s + 1800000)) });
   timed.sort((x, y) => x.s - y.s);
   $('#mon').textContent = I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' });
-  const hr = ms => (ms - base) / H1;
+  const hr = ms => (ms - base) / H1, tight = s => s.replace(/([\d០-៩]) /g, '$1\u00a0');       // "2:00 PM" stays on one line
   let a = 7, b = 21; for (const x of [...timed.map(x => [x.s, x.e]), ...work.map(p => [p.rs, p.re])]) { a = Math.min(a, Math.floor(hr(x[0]))); b = Math.max(b, Math.ceil(hr(x[1]))); }
   a = Math.max(0, a); b = Math.min(24, b);
   const y = ms => Math.round((Math.min(b, Math.max(a, hr(ms))) - a) * PX), hn = hol(k), loose = all.filter(i => !i.t.time);
@@ -436,9 +438,9 @@ function dayView(box) {
   h += `<div class="tline" data-a="${a}" style="height:${(b - a) * PX}px">`;
   for (let i = a; i < b; i++) h += `<div class="tlh" style="top:${(i - a) * PX}px"><small class="num">${esc(hh(i))}</small></div>`;
   h += work.map(p => `<div class="tlw" style="top:${y(p.rs)}px;height:${y(p.re) - y(p.rs)}px"><small>💼</small></div>`).join('');
-  h += L.lanes(timed).map(x => { const top = y(x.s), at = `top:${top}px;height:${Math.max(26, y(x.e) - top - 2)}px;left:calc(3.9rem + (100% - 3.9rem) * ${x.lane / x.of});width:calc((100% - 3.9rem) / ${x.of} - 3px);`;
-    if (x.p) return `<button class="tlb ph" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(phTime(x.p, k))}</small></button>`;
-    const c = catOf(x.i.t.cat); return `<button class="tlb${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(I.fTime(x.i.t.time))}</small></button>`; }).join('');
+  h += L.lanes(timed).map(x => { const top = y(x.s), at = `top:${top}px;height:${Math.max(Math.round(PX * .46), y(x.e) - top - 2)}px;left:calc(3.9rem + (100% - 3.9rem) * ${x.lane / x.of});width:calc((100% - 3.9rem) / ${x.of} - 3px);`;
+    if (x.p) return `<button class="tlb pe" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, k)))}</small></button>`;
+    const c = catOf(x.i.t.cat); return `<button class="tlb${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(tight(I.fTime(x.i.t.time)))}</small></button>`; }).join('');
   if (k === L.todayKey(now)) h += `<div class="tln" id="tl-now" data-base="${base}" style="top:${y(now)}px"${hr(now) < a || hr(now) > b ? ' hidden' : ''}></div>`;
   box.innerHTML = h + `</div><p class="hint tlhint">${esc(t('tlHint'))}</p>`;
 }
@@ -1174,7 +1176,7 @@ const G = { el: null, x: 0, y: 0, mode: null, timer: 0, item: null, drop: null, 
 function gStart(e) {
   if (e.button > 0 || ui.select) return;
   const row = e.target.closest('#list .row, #calbody .chip, #calbody .day, #calbody .tlb');
-  if (!row || row.classList.contains('ph')) return;
+  if (!row || row.classList.contains('pe')) return;
   G.el = row; G.x = e.clientX; G.y = e.clientY; G.mode = null; G.kind = row.classList.contains('day') ? 'day' : 'task';
   clearTimeout(G.timer);
   G.timer = setTimeout(() => {
@@ -1535,7 +1537,10 @@ function settingsPage(id, st, ai) {
   }
   return '';
 }
+/* What an open settings page shows of the phone itself: it is drawn again when this has changed in Android's settings. */
+const phoneState = () => JSON.stringify([N.status(), N.cal.can && N.cal.info()]);
 function renderSettings() {
+  ui.setSt = phoneState();
   const st = N.status(), ai = N.isApp && N.ai.has() ? N.ai.status() : null;
   const pg = SET_PAGES.find(x => x[0] === ui.sp);
   if (!pg) ui.sp = '';
@@ -2047,6 +2052,7 @@ window.onAppResume = () => {
   applyInbox();
   if (S.lock && S.pinHash && ui.awayAt && Date.now() - ui.awayAt > 30000 && $('#lock').hidden) showLock('unlock');
   calsReset(); ui.heroKey = null; renderAll(); syncNative();
+  if (ui.panel === 'p-set' && ui.setSt !== phoneState() && !(document.activeElement || {}).matches?.('#p-set input:not([type=checkbox]):not([type=color]), #p-set textarea')) renderSettings();
   // back from "Install unknown apps": carry on with the update by itself
   if (ui.updWait && N.canInstallNow()) { const w = ui.updWait; ui.updWait = null; installUpdate(w.r, w.v); }
 };

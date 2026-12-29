@@ -107,6 +107,7 @@ const N = {
   setBadge(n, text) { safe('setBadge', n | 0, text || ''); },
   vibrate(ms) { if (A) safe('vibrate', ms | 0); else if (navigator.vibrate) navigator.vibrate(ms); },
   status() { try { return JSON.parse(safe('status') || '{}'); } catch (e) { return {}; } },
+  fontScale() { const f = +N.status().font; return f > 0 ? f : 1; },
   openSettings(which) { safe('openSettings', which); },
   testReminder(title, text) { safe('testReminder', title, text); },
   setBars(status, nav, lightNav) { safe('setBars', status, nav, !!lightNav); },

@@ -130,6 +130,7 @@ final class Bridge {
             o.put("battery", pm.isIgnoringBatteryOptimizations(ctx.getPackageName()));
             o.put("fullscreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
             o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("font", ctx.getResources().getConfiguration().fontScale);
             o.put("maker", Build.MANUFACTURER + " " + Build.BRAND);
             o.put("model", Build.MODEL);
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
