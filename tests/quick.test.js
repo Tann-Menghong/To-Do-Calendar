@@ -69,6 +69,17 @@ test('quick add in Khmer: dates and times', () => same([
   ['ទិញសៀវភៅលេខ ៥ ថ្ងៃស្អែក', 'ទិញសៀវភៅលេខ ៥', '2026-12-27'], ['បើកប្រាក់ខែក្រោយ', 'បើកប្រាក់ខែក្រោយ', null], ['អាហារពេលព្រឹក ជាមួយម៉ាក់', 'អាហារពេលព្រឹក ជាមួយម៉ាក់', null], ['សម្រាកមួយអាទិត្យ', 'សម្រាកមួយអាទិត្យ', null], ['ទៅតុលាការ', 'ទៅតុលាការ', null]
 ]));
 
+test('quick add in Khmer: a time with a part of the day, in every order and spacing', () => {
+  const p2 = n => String(n).padStart(2, '0'), kh = n => p2(n).replace(/\d/g, c => String.fromCharCode(0x17E0 + +c)), T = 'ប្រជុំ';
+  for (const [w, h, h24] of [['ព្រឹក', 9, 9], ['រសៀល', 3, 15], ['ល្ងាច', 6, 18], ['យប់', 8, 20], ['យប់', 2, 2]]) for (const s of ['', ' ']) for (const num of [p2, kh]) for (const mi of [0, 30]) {
+    const H = num(h), M = num(mi), forms = [`ម៉ោង${s}${H}:${M}${s}${w}`, `${H}:${M}${s}${w}`, `នៅម៉ោង${s}${H}.${M}${s}${w}`, `${w}${s}ម៉ោង${s}${H}:${M}`, `ម៉ោង${s}${H}:${M}${s}ពេល${w}`, `ម៉ោង${s}${H}${s}${mi ? 'កន្លះ' : 'គត់'}${s}${w}`];
+    for (const f of forms) for (const text of [`${T} ${f}`, `${f} ${T}`, `${T} ថ្ងៃស្អែក ${f}`]) { const r = L.parseQuick(text, now); assert.deepEqual([r.title, r.time], [T, p2(h24) + ':' + p2(mi)], text); }
+  }
+});
+test('quick add: "sharp" and "o\'clock"', () => same([
+  ["Meeting at 8 o'clock", 'Meeting', '2026-12-27', '08:00'], ["Meeting tomorrow 5 o’clock in the evening", 'Meeting', '2026-12-27', '17:00'], ['Meeting tomorrow 8am sharp', 'Meeting', '2026-12-27', '08:00'], ['Buy sharp knives tomorrow', 'Buy sharp knives', '2026-12-27']
+]));
+
 test('month and year repeats on a weekday or the last day agree with a day-by-day search', () => {
   const right = (r, k) => { const d = L.pk(k), n = L.dim(d.getFullYear(), d.getMonth()), day = d.getDate(); return r.dow == null ? day === n : d.getDay() === r.dow && (r.nth < 0 ? day > n - 7 : Math.ceil(day / 7) === r.nth); };
   for (const [date, r] of [['2026-12-26', nth(1, 1)], ['2026-01-31', nth(-1, 5)], ['2026-02-03', nth(4, 0)], ['2026-12-26', END], ['2026-05-20', { f: 'year', n: 1, nth: 2, dow: 0 }], ['2026-02-01', { f: 'year', n: 1, nth: -1 }]]) {

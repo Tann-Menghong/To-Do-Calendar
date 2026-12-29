@@ -47,7 +47,7 @@ async function push() {
 }
 const N = {
   isApp: !!A, isWeb: web,
-  version() { return safe('version') || '2.0.16'; },
+  version() { return safe('version') || '2.0.17'; },
 
   async load() {
     if (A) return safe('load') || '';

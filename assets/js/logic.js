@@ -555,14 +555,14 @@ function parseQuick(input, now = Date.now(), cats = []) {
     if (said || (!low.slice(0, a).trim() && (r.date || r.repeat || /\d/.test(low)))) setPart(w);
     if (said) cut(m);
   };
-  const kmTime = /(?:(?:នៅ|វេលា)\s*)?ម៉ោង\s*(\d{1,2})(?!\d)(?:\s*[:.]\s*(\d{2})(?!\d)(?:\s*នាទី)?|\s*(កន្លះ)|\s*(?:និង\s*)?(\d{1,2})\s*នាទី)?(?:\s*(ព្រឹក|ថ្ងៃ\s*ត្រង់|រសៀល|ល្ងាច|យប់)(\s*នេះ)?)?/, own = kmTime.exec(low);
+  const kmTime = /(?:(?:នៅ|វេលា)\s*)?ម៉ោង\s*(\d{1,2})(?!\d)(?:\s*[:.]\s*(\d{2})(?!\d)(?:\s*នាទី)?|\s*(កន្លះ)|\s*(?:និង\s*)?(\d{1,2})\s*នាទី)?(?:\s*គត់)?(?:\s*(ព្រឹក|ថ្ងៃ\s*ត្រង់|រសៀល|ល្ងាច|យប់)(\s*នេះ)?)?(?:\s*គត់)?/, own = kmTime.exec(low);
   if (!part && !r.time && !(own && own[5])) findPart();
-  take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/, m => {
+  take(/\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])(?:\s+sharp\b)?/, m => {
     let h = +m[1] % 12; if (m[3][0] === 'p') h += 12; return setTime(h, +(m[2] || 0));
   }) ||
-  take(/\bat\s+(\d{1,2})(?::(\d{2}))?\b/, m => clock(+m[1], +(m[2] || 0), part, !m[2])) ||
-  take(/\b(\d{1,2}):(\d{2})\b/, m => clock(+m[1], +m[2], part)) ||
+  take(/\bat\s+(\d{1,2})(?::(\d{2}))?\b(?:\s*o['’]?\s?clock\b)?(?:\s+sharp\b)?|\b(\d{1,2})\s*o['’]?\s?clock\b(?:\s+sharp\b)?/, m => clock(+(m[1] || m[3]), +(m[2] || 0), part, !m[2])) ||
   take(kmTime, m => { if (m[6]) setDate(today); return clock(+m[1], m[3] ? 30 : +(m[2] || m[4] || 0), m[5] ? part = PART[m[5].replace(/\s/g, '')] : part, !m[2]); }) ||
+  take(/\b(\d{1,2}):(\d{2})\b/, m => clock(+m[1], +m[2], part)) ||
   take(/\b(?:at\s+)?noon\b|(?:នៅ\s*)?ថ្ងៃ\s*ត្រង់/, () => setTime(12, 0)) || take(/\b(?:at\s+)?midnight\b|អាធ្រាត្រ|កណ្[តដ]ាល\s*យប់/, () => setTime(23, 59));
   if (!r.time && dayDefault && !(thisPart && hm(pk(today), dayDefault).getTime() <= now)) r.time = dayDefault;          // "this evening", said at 19:00, has no time
 

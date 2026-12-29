@@ -7,6 +7,27 @@ on the phone itself or on your PC. English and Khmer.
 
 **Updates:** the app checks this repo once a day. When a new release is out it downloads the APK, checks it is the same app signed with the same key, and opens Android's installer (tap *Update*). The first time, Android asks you to allow "Install unknown apps" for To-do Calendar. Turn it off in Settings > About. If a download fails it tries again, then uses a second GitHub address; if the phone blocks the app's own installer (some vivo/iQOO phones do), the update opens in the phone's normal installer instead. The last attempt is shown in Settings > About.
 
+## Phone calendars, a month widget and more repeats (2.0.17)
+- **Calendars on this phone:** switch on *Settings > Language & calendar > Show their events here* to see the events of the phone's
+  own calendars (for example Google Calendar) on Today and in Calendar. *What now?*, *Plan my day* and the clash warning keep those
+  times free. The app only reads them: they are not in backups, not synced and not given to the AI. Android asks you first.
+- **Month widget:** a month calendar for the home screen, with dots for your tasks, public holidays and holy days. Tap a day to open
+  it in the app. Add it in *Settings > Appearance > Home screen widgets*. Both widgets now have the app's colour.
+- **More ways to repeat:** the first Monday (or 2nd, 3rd, 4th, last) of the month, the last day of the month, and every Khmer holy
+  day. Choose it in the task or type it: `every first monday`, `every last day of the month`, `every holy day`.
+- **Quick add understands more,** in English and Khmer: `every other monday 6pm`, `every day until jan 10`, `every day for 5 days`,
+  `tonight at 8`, `noon`, `រាល់ថ្ងៃច័ន្ទ ម៉ោង 3:30 រសៀល`, `រាល់ថ្ងៃសីល`.
+- **What you typed stays:** a form closed by accident comes back with *Undo*, also after Android has closed the app.
+- **Text size** in *Settings > Appearance* works now; before, it changed nothing. The screens make room for large text.
+- **PC companion, please update it:** copy the new `companion/server.py` to the PC and start it again. Before, any website open in the
+  PC's browser could read and even erase the tasks there. Now only the app's own page can, and other devices need the key.
+- **PC page:** changes from the phone show up by themselves, changes made on both sides are joined, and a change made just before the
+  tab was closed is no longer lost.
+- **AI:** *Stop* also stops an answer from the PC, a quiet PC no longer blocks the panel, and steps go into the right task.
+- Fixes: after a change to a repeating task the calendar stays where you are; the clash warning looks at the right day; Settings shows
+  at once what you allowed in Android; a closed screen no longer keeps running with old data; the AI model and your pay are left out
+  of Android's own Google backup.
+
 ## Khmer lunar calendar, reminders and backups (2.0.16)
 - **Khmer lunar calendar:** Calendar shows the moon day, the lunar month and the Buddhist year (for example *1 waning, Migasir · BE 2570*).
   Small moons mark the holy days: 8 and 15 waxing, 8 waning and the last day of the month. The morning summary and the evening
@@ -41,7 +62,7 @@ home-screen widget and Android's own date and time pickers use the phone's font:
 - **Pay:** *Settings > Work hours > Pay*. Set an hourly, daily or monthly amount ($ or ៛) and the payday. The work card then counts
   what you earned today and this month while you work, and the days to payday. Tap the amount to hide it. It is an estimate from the
   work hours: a short day earns its share of a full day, and a monthly salary is shared over the planned hours of that month.
-  It stays on the phone: it is not in backups or in the sync.
+  It stays on the phone: it is not in backups, not in the sync and not in Android's own Google backup.
 - **Habits:** Stats shows every repeating task with its last 7 days, streak, best streak and 12 weeks. Tap a day you forgot to tick.
 - **Add many tasks:** paste a list into quick add, share one into the app, or use the list menu. One line is one task (bullets and
   numbers are removed, days and times are understood), or make one task with steps.
@@ -128,8 +149,8 @@ All of this works offline and learns only from your own tasks on the phone.
 - **Calendar:** month, week, agenda and year views. Dots show priorities, a ring shows how much of the day is done,
   Cambodian public holidays for 2026 and 2027 are marked. Swipe to change month; long-press a day to add a task;
   long-press a task and drag it onto another day to move it.
-- **Tasks:** date, optional time, several reminders, repeat (daily, weekdays, weekly on chosen days, monthly,
-  yearly, every N, until a date), priority, category, checklist, notes. Swipe right to complete, left to delete,
+- **Tasks:** date, optional time, several reminders, repeat (daily, weekdays, weekly on chosen days, monthly by date or
+  weekday, yearly, Khmer holy days, every N, until a date), priority, category, checklist, notes. Swipe right to complete, left to delete,
   with undo. Bulk select, search, sort, tabs for day, upcoming, overdue, countdowns, all and done. Trash keeps
   deleted tasks for 30 days.
 - **Quick add:** type `Dentist tomorrow 3pm #home !high` or speak it; English and Khmer dates and times are understood.
@@ -151,7 +172,8 @@ All of this works offline and learns only from your own tasks on the phone.
 `companion/server.py` needs only Python 3.8+. Run `companion/start-companion.bat` (or `python companion/server.py`). It prints:
 
 - the address and key to enter in the app (Settings → AI assistant);
-- `http://localhost:8787`, the same app in a PC browser, sharing its tasks with the phone through sync.
+- `http://localhost:8787`, the same app in a PC browser, sharing its tasks with the phone through sync. Only this page, opened on
+  the PC itself, works without the key.
 
 It serves the phone the PC's Ollama chat (Ollama itself stays on localhost), copies a small installed model to the
 phone, and keeps the synced tasks in `companion/data/`. Windows asks once whether to allow it on private networks:
@@ -178,7 +200,7 @@ updates only install over the app when signed with the same key.
 | Path | What |
 | --- | --- |
 | `assets/` | the app's interface: `index.html`, `js/logic.js` (dates, repeats, reminders, parsing, sync, stats), `js/app.js`, `js/ai.js`, `js/i18n.js`, `js/holidays.js`, `js/lunar.js` (Khmer lunar calendar), `js/native.js` |
-| `src/app/todocalendar/` | Android side: WebView, reminders, alarm screen, widget, countdown notification, on-phone AI |
+| `src/app/todocalendar/` | Android side: WebView, reminders, alarm screen, widgets, countdown notification, phone calendars, on-phone AI |
 | `native/` | JNI wrapper around llama.cpp |
 | `companion/` | the PC server |
 | `tests/` | unit tests for `logic.js` |
