@@ -513,9 +513,11 @@ function lineHtml(d, a, b, left) {                 // left: the room for the hou
   let h = `<div class="tline" data-a="${a}" data-k="${d.k}" data-drop style="height:${(b - a) * PX}px;--l:${left}">`;
   for (let i = a; i < b; i++) h += `<div class="tlh" style="top:${(i - a) * PX}px">${left === '0px' ? '' : `<small class="num">${esc(hh(i))}</small>`}</div>`;
   h += d.work.map(p => `<div class="tlw" style="top:${y(p.rs)}px;height:${y(p.re) - y(p.rs)}px"><small>💼</small></div>`).join('');
+  /* Name and time in whole lines: one that does not fit is left out, not cut in half. */
+  const wk = left === '0px', lh = wk ? 1.25 : 1.3, em = 16 * (ui.zoom || 1), fit = (html, ht, one) => one ? html : `<span class="tlt" style="max-height:${Math.max(1, Math.floor((ht - (wk ? .2 : .3) * em) / ((wk ? .78 : .85) * em * lh) + .05)) * lh}em">${html}</span>`;
   h += L.lanes(d.timed).map(x => { const top = y(x.s), ht = Math.max(Math.round(PX * .46), y(x.e) - top - 2), one = ht < (left === '0px' ? 34 : 40) * Math.max(1, ui.zoom) ? ' one' : '', at = `top:${top}px;height:${ht}px;left:calc(var(--l) + (100% - var(--l)) * ${x.lane / x.of});width:calc((100% - var(--l)) / ${x.of} - 3px);`;
-    if (x.p) return `<button class="tlb pe${one}" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, d.k)))}</small></button>`;
-    const c = catOf(x.i.t.cat); return `<button class="tlb${one}${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(tight(I.fTime(x.i.t.time)))}</small></button>`; }).join('');
+    if (x.p) return `<button class="tlb pe${one}" ${phAt(x.p, at)}>${fit(`<b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, d.k)))}</small>`, ht, one)}</button>`;
+    const c = catOf(x.i.t.cat); return `<button class="tlb${one}${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}">${fit(`<b>${esc(x.i.t.title)}</b> <small class="num">${esc(tight(I.fTime(x.i.t.time)))}</small>`, ht, one)}</button>`; }).join('');
   if (d.k === L.todayKey(now)) h += `<div class="tln" id="tl-now" data-base="${d.base}" style="top:${y(now)}px"${d.hr(now) < a || d.hr(now) > b ? ' hidden' : ''}></div>`;
   return h + '</div>';
 }
