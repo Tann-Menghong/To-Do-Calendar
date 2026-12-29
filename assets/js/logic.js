@@ -389,6 +389,21 @@ function reminders(store, now, text, summary, workText) {
   }
   return out.sort((a, b) => a.at - b.at);
 }
+/* The tasks that were reminded of and still wait, as "id@day". Of all others (done, moved or deleted since) the notification goes away and
+   "keep reminding" ends. */
+function reminded(store, now) {
+  const out = [], today = todayKey(now), day = store.settings.allDayTime;
+  for (const t of store.tasks) {
+    if (t.deleted || !t.date) continue;
+    const first = Math.max(-1, ...(t.rems || []).map(Number)), snooze = t.snooze || {};
+    if (first < 0 && !Object.keys(snooze).length) continue;
+    for (const k of single(t) ? [t.date] : occurrences(t, addDays(today, -7), addDays(today, Math.ceil(Math.max(0, first) / 1440) + 1))) {
+      if (isDone(t, k)) continue;
+      if (snooze[k] ? snooze[k] <= now : first >= 0 && remBase(t, k, day) - first * 60000 <= now) out.push(t.id + '@' + k);
+    }
+  }
+  return out;
+}
 
 /* ---------- quick add ---------- */
 const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
@@ -1143,7 +1158,7 @@ function goBack(store, old, now = Date.now()) {
 
 const api = { pad, key, pk, addDays, dayDiff, dim, hm, todayKey, uid, validKey, validTime,
   DEFAULT_SETTINGS, DEFAULT_CATS, normTask, migrate, occursOn, occurrences, nextOcc, isDone, dueAt, remBase,
-  instances, isLate, upcoming, lateList, reminders, parseQuick, parseICS, khDigits, mergeById, merge, purge,
+  instances, isLate, upcoming, lateList, reminders, reminded, parseQuick, parseICS, khDigits, mergeById, merge, purge,
   completions, stats, csv, words, guessCat, guessPrio, clashes, habitStreak, spreadDay, bestHours, insights, isWorkDay, schedOf, DEF_SCHED, workPeriods, workState, workWeek, pruneWorkLog, migrateWork, offDay, pruneDays, workMarks, workReport, travelMs,
   FAR, ordOf, byOrder, reorder, groupOf, showOcc, planLoad, freeTime, whatNow, parseGTasks,
   single, nextAfter, forget, restore, toICS, pickSettings, joinSettings, planTasks, planDay, PLAN_MIN, lanes, links,

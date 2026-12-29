@@ -93,7 +93,7 @@ function syncNative(now) {
 }
 function doSyncNative(now) {
   const today = L.todayKey(now);
-  once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400),
+  once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400), open: L.reminded(store, now),
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
   const up = L.upcoming(store.tasks, now, 7).slice(0, 60).map(i => ({ id: i.t.id, occ: i.k, title: i.t.title, at: i.due, when: whenText(i) }));
   if (S.work && S.workWidget !== false) {

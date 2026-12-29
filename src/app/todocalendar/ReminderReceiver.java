@@ -91,13 +91,13 @@ public class ReminderReceiver extends BroadcastReceiver {
         } catch (SecurityException e) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); }
     }
 
-    /** json: {items:[...], labels:{...}} from the page. Replaces every alarm set last time. */
+    /** json: {items:[...], open:[...], labels:{...}} from the page. Replaces every alarm set last time. */
     static void schedule(Context c, String json) {
         synchronized (ReminderReceiver.class) {
             try { prefs(c).edit().putString("reminders", json).putString("labels", String.valueOf(new JSONObject(json).optJSONObject("labels"))).commit(); }
             catch (Exception e) { return; }
         }
-        BG.execute(() -> arm(c));
+        BG.execute(() -> { arm(c); tidy(c, json); });
     }
     private static final java.util.concurrent.ExecutorService BG = java.util.concurrent.Executors.newSingleThreadExecutor();
     /** What this process has set: key -> time and content. Only the differences go to Android. A forced stop clears the alarms and this map together. */
@@ -180,6 +180,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             b.setOngoing(true);
         }
         try { c.getSystemService(NotificationManager.class).notify(id, b.build()); } catch (SecurityException ignored) { }
+        if (own) shown(c, base(key), true);
     }
     private static PendingIntent snoozePi(Context c, String key, JSONObject x, int min) {
         Intent i = new Intent(c, ReminderReceiver.class).setAction(SNOOZE).setData(Uri.parse("todo://SNOOZE/" + Uri.encode(key) + "/" + min))
@@ -224,6 +225,38 @@ public class ReminderReceiver extends BroadcastReceiver {
     static void clear(Context c, String key) {
         c.getSystemService(NotificationManager.class).cancel(nid(base(key)));
         c.getSystemService(AlarmManager.class).cancel(bcast(c, REMIND, base(key) + "#nag", null, 0));
+        shown(c, base(key), false);
+    }
+    private static final Object SHOWN = new Object();
+    /** The tasks (id@day) that were reminded of, newest last, until they are cleared. */
+    private static void shown(Context c, String base, boolean on) {
+        synchronized (SHOWN) {
+            java.util.ArrayList<String> l = shown(c);
+            boolean had = l.remove(base);
+            if (on) l.add(base); else if (!had) return;
+            while (l.size() > 200) l.remove(0);
+            prefs(c).edit().putString("shown", String.join("\n", l)).commit();
+        }
+    }
+    private static java.util.ArrayList<String> shown(Context c) {
+        java.util.ArrayList<String> l = new java.util.ArrayList<>();
+        for (String k : prefs(c).getString("shown", "").split("\n")) if (!k.isEmpty()) l.add(k);
+        return l;
+    }
+    /** Completed, moved or deleted in the app: the notification goes, and so does "keep reminding". The page lists what still waits. */
+    private static void tidy(Context c, String json) {
+        java.util.ArrayList<String> l = shown(c);
+        if (l.isEmpty()) return;
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONArray open = root.optJSONArray("open"), items = root.optJSONArray("items");
+            if (open == null) return;
+            java.util.HashSet<String> keep = new java.util.HashSet<>();
+            for (int k = 0; k < open.length(); k++) keep.add(open.getString(k));
+            long now = System.currentTimeMillis();                    // rang while this list was on its way: not in "open" yet
+            for (int k = 0; items != null && k < items.length(); k++) if (timeOf(items.getJSONObject(k)) <= now) keep.add(base(items.getJSONObject(k).optString("key")));
+            for (String key : l) if (!keep.contains(key)) clear(c, key);
+        } catch (Exception ignored) { }
     }
     private static final Object INBOX = new Object();            // its own lock: the page reads the inbox while it starts and must not wait for the alarms
     private static void inbox(Context c, String action, String id, String occ, long at) {

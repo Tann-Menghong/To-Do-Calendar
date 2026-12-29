@@ -381,3 +381,21 @@ test('quick add: a lone "!" marks high priority and leaves the title clean', () 
   assert.equal(L.parseQuick('wow! great', at('2026-12-22')).prio, null);      // "!" inside a word is just text
   assert.equal(L.parseQuick('tidy desk !low', at('2026-12-22')).prio, 0);
 });
+
+test('which reminded tasks are still open: the phone stops repeating all others', () => {
+  const now = at('2026-12-22', '10:00'), at8 = { date: '2026-12-22', time: '08:00', rems: [0] };
+  const open = tasks => L.reminded(L.migrate({ tasks: tasks.map(t => Object.assign({ id: 'a', title: 'x' }, t)), settings: { allDayTime: '09:00' } }), now);
+  assert.deepEqual(open([at8]), ['a@2026-12-22']);
+  assert.deepEqual(open([{ ...at8, done: true }]), [], 'done');
+  assert.deepEqual(open([{ ...at8, deleted: 5 }]), [], 'deleted');
+  assert.deepEqual(open([{ ...at8, rems: [] }]), [], 'no reminder');
+  assert.deepEqual(open([{ ...at8, date: '2026-12-23' }]), [], 'moved to another day');
+  assert.deepEqual(open([{ ...at8, time: '12:00' }]), [], 'moved to later today');
+  assert.deepEqual(open([{ ...at8, time: '12:00', rems: [0, 180] }]), ['a@2026-12-22'], 'the first of two reminders has come');
+  assert.deepEqual(open([{ ...at8, date: '2026-12-24', rems: [2880] }]), ['a@2026-12-24'], 'reminded two days ahead');
+  assert.deepEqual(open([{ ...at8, time: '' }]), ['a@2026-12-22'], 'all day: from the time set for such tasks');
+  assert.deepEqual(open([{ ...at8, date: '2026-12-01' }]), ['a@2026-12-01'], 'late for weeks');
+  assert.deepEqual(open([{ ...at8, snooze: { '2026-12-22': at('2026-12-22', '10:30') } }]), [], 'snoozed: quiet until then');
+  assert.deepEqual(open([{ ...at8, snooze: { '2026-12-22': at('2026-12-22', '09:50') } }]), ['a@2026-12-22'], 'the snooze is over');
+  assert.deepEqual(open([{ ...at8, date: '2026-12-20', repeat: { f: 'day', n: 1 }, doneOn: { '2026-12-21': 1 } }]), ['a@2026-12-20', 'a@2026-12-22'], 'each day of a repeat on its own');
+});
