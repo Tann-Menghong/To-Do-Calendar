@@ -57,7 +57,7 @@ const D = {
   phCalNote: ['For example Google Calendar. The app only reads the events. They are not in backups, not synced and not given to the AI.', 'ឧទាហរណ៍ Google Calendar។ កម្មវិធីគ្រាន់តែអានព្រឹត្តិការណ៍ប៉ុណ្ណោះ។ វាមិនចូលក្នុងការបម្រុងទុក មិនធ្វើសមកាលកម្ម និងមិនផ្តល់ទៅ AI ទេ។'],
   phCalNone: ['There is no calendar on this phone yet.', 'មិនទាន់មានប្រតិទិនក្នុងទូរស័ព្ទនេះទេ។'], phCalNo: ['Android has not allowed it. Tap "Open app settings", then Permissions > Calendar > Allow.', 'Android មិនទាន់អនុញ្ញាតទេ។ ចុច «បើកការកំណត់កម្មវិធី» រួច ការអនុញ្ញាត > ប្រតិទិន > អនុញ្ញាត។'],
   phCalApp: ['No calendar app can open this event', 'គ្មានកម្មវិធីប្រតិទិនណាអាចបើកព្រឹត្តិការណ៍នេះទេ'], phNoName: ['(no title)', '(គ្មានចំណងជើង)'], phN: ['{n} from the phone\'s calendars', '{n} ពីប្រតិទិនក្នុងទូរស័ព្ទ'],
-  holNote: ['Holidays for 2026 and 2027 from the published schedule. Lunar dates can change.', 'ថ្ងៃឈប់សម្រាកឆ្នាំ ២០២៦ និង ២០២៧ តាមអនុក្រឹត្យ។ ថ្ងៃតាមចន្ទគតិអាចផ្លាស់ប្តូរ។'],
+  holNote: ['2026 and 2027 from the published schedule. Later years (to 2040) are worked out from the lunar calendar: the government can still move a day.', 'ឆ្នាំ 2026 និង 2027 តាមអនុក្រឹត្យ។ ឆ្នាំបន្ទាប់ៗ (ដល់ 2040) គណនាតាមចន្ទគតិ៖ រដ្ឋាភិបាលអាចប្តូរថ្ងៃបាន។'], expectedW: ['expected', 'រំពឹងទុក'],
   theme: ['Theme', 'រចនាប័ទ្ម'], tSystem: ['Phone setting', 'តាមទូរស័ព្ទ'], tLight: ['Light', 'ភ្លឺ'], tDark: ['Dark', 'ងងឹត'],
   accent: ['Colour', 'ពណ៌'], textSize: ['Text size', 'ទំហំអក្សរ'],
   sReminders: ['Reminders', 'ការរំលឹក'], defRems: ['Default reminders for new tasks', 'ការរំលឹកលំនាំដើមសម្រាប់ការងារថ្មី'],

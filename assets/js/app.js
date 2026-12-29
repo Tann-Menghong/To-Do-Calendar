@@ -349,7 +349,7 @@ function byDay(from, to) {
   for (const i of L.instances(store.tasks, from, to)) (m[i.k] || (m[i.k] = [])).push(i);
   return m;
 }
-const hol = k => S.holidays ? H.get(k, S.lang) : '';
+const hol = k => S.holidays ? H.get(k, S.lang) : '', holFull = k => { const n = hol(k); return n && H.expected(k) ? `${n} (${t('expectedW')})` : n; };
 /* The Khmer lunar day: "🌓 Holy day · 8 waxing, Migasir". Holy days are the days of the half, full and no moon. */
 const moon = k => (S.lunar && LU.get(k)) || null;
 const MOONS = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
@@ -475,7 +475,7 @@ function renderCal() {
 /* The public holidays of a year with their names, for the printed year. */
 function holidaysOf(y) {
   const runs = []; let last;
-  for (let k = `${y}-01-01`; k <= `${y}-12-31`; k = L.addDays(k, 1)) { const n = hol(k); if (n && last && last.n === n && L.addDays(last.b, 1) === k) last.b = k; else if (n) runs.push(last = { n, a: k, b: k }); }
+  for (let k = `${y}-01-01`; k <= `${y}-12-31`; k = L.addDays(k, 1)) { const n = holFull(k); if (n && last && last.n === n && L.addDays(last.b, 1) === k) last.b = k; else if (n) runs.push(last = { n, a: k, b: k }); }
   const d = k => I.fDate(k, { month: 'short', day: 'numeric' });
   return `<p class="yh">${runs.map(r => `<span><b>${esc(d(r.a) + (r.b > r.a ? ' – ' + d(r.b) : ''))}</b> ${esc(r.n)}</span>`).join('')}</p>`;
 }
@@ -649,7 +649,7 @@ function renderList() {
     listTitle();
   const pl = ui.page === 'today' ? L.planLoad(store.tasks, L.todayKey(now), now) : { min: 0 };
   $('#lplan').textContent = pl.min ? '⏱ ' + t('planned', { t: estText(pl.min) }) : '';
-  const hd = ui.view === 'day' ? hol(ui.sel) : '', md = ui.page === 'cal' ? moonText(moon(ui.sel), true) : '';      // Today has its moon day in the header
+  const hd = ui.view === 'day' ? holFull(ui.sel) : '', md = ui.page === 'cal' ? moonText(moon(ui.sel), true) : '';      // Today has its moon day in the header
   $('#hol').innerHTML = (hd ? `<b>${esc(hd)}</b>` : '') + (md ? `<span>${esc(md)}</span>` : '');
   $('#sort').value = S.sort;
   $('#selb').setAttribute('aria-pressed', ui.select);
