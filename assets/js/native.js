@@ -45,6 +45,72 @@ async function push() {
   }
   sending = false;
 }
+/* Reminders of the page on the PC. The browser shows them while this page is open, also in a tab in the background; sw.js gives them their
+   buttons. Off until it is switched on, for each browser on its own. The list is the same one that Android gets. */
+const MAX_NAGS = 12, taskOf = r => r.key.split('#')[0];
+const bell = {
+  list: [], labels: {}, again: new Map(), inbox: [], focus: null, clock: null, sw: null,
+  can: () => web && !!root.isSecureContext && 'Notification' in root,
+  state() {
+    if (!this.can()) return 'no';
+    let on = false; try { on = localStorage.getItem(KEY + '-bell') === '1'; } catch (e) {}
+    return Notification.permission === 'denied' ? 'denied' : on && Notification.permission === 'granted' ? 'on' : 'off';
+  },
+  async turn(on) {
+    if (on && Notification.permission === 'default') await Notification.requestPermission();
+    try { if (on && Notification.permission === 'granted') localStorage.setItem(KEY + '-bell', '1'); else localStorage.removeItem(KEY + '-bell'); } catch (e) {}
+    if (this.state() === 'on') this.start();
+    else { this.list = []; this.again.clear(); const r = await this.sw; this.sw = null; if (r) r.unregister(); }
+    return this.state();
+  },
+  start() {
+    if (this.sw || this.state() !== 'on') return;
+    this.sw = navigator.serviceWorker ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : Promise.resolve(null);
+  },
+  /* What was reminded of and is done, moved or deleted by now: its notification goes, and it is not repeated any more. */
+  async set(o) {
+    this.start(); const now = this.tick();                          // first what is due: it is not in the new list
+    this.list = o.items.filter(r => r.at > now); this.labels = o.labels; this.tick();
+    const open = new Set(o.open.concat(o.items.filter(r => r.at <= now).map(taskOf)));
+    for (const k of [...this.again.keys()]) if (!open.has(k)) this.again.delete(k);
+    const r = await this.sw; if (r) for (const n of await r.getNotifications()) if (n.data && n.data.id && !open.has(n.data.id + '@' + n.data.occ)) n.close();
+  },
+  tick() {
+    const now = Date.now(), all = [...this.list, ...this.again.values(), ...(this.focus ? [this.focus] : [])];
+    this.list = this.list.filter(r => r.at > now); if (this.focus && this.focus.at <= now) this.focus = null;
+    for (const r of all) if (r.at <= now) { this.again.delete(taskOf(r)); if (now - r.at < 3600000) this.show(r); }     // older ones, from while the PC slept, are under Overdue
+    const next = Math.min(...[...this.list, ...this.again.values(), this.focus || { at: Infinity }].map(r => r.at));
+    this.wait(Math.max(50, Math.min(next - now, 60000)));           // at the latest in a minute: the PC may sleep or change its clock
+    return now;
+  },
+  /* The clock is in a worker of its own: a browser lets a page in the background look at the time only once a minute. */
+  wait(ms) {
+    if (!this.clock) {
+      try {
+        this.clock = new Worker(URL.createObjectURL(new Blob(['let t;onmessage=e=>{clearTimeout(t);t=setTimeout(()=>postMessage(0),e.data)}'], { type: 'text/javascript' })));
+        this.clock.onmessage = () => this.tick();
+      } catch (e) { let t; this.clock = { postMessage: ms => { clearTimeout(t); t = setTimeout(() => this.tick(), ms); } }; }
+    }
+    this.clock.postMessage(ms);
+  },
+  async show(r) {
+    const key = taskOf(r), own = r.kind === 'task' || r.kind === 'event', l = this.labels, data = { id: own ? r.id : '', occ: r.occ || '', at: r.at }, step = r.nag * 60000;
+    if (own && step > 0 && (r.n | 0) < MAX_NAGS) this.again.set(key, Object.assign({}, r, { at: r.at + step * (Math.floor((Date.now() - r.at) / step) + 1), n: (r.n | 0) + 1 }));
+    const o = { body: r.text, tag: key, renotify: true, icon: 'icon.png', requireInteraction: !!r.alarm, data };
+    if (r.kind === 'task') o.actions = [{ action: 'done', title: l.done }, { action: String(l.snoozeMin), title: l.snooze }];
+    const reg = await this.sw, put = async () => { if (!(await reg.getNotifications({ tag: key })).some(n => n.data.at === r.at)) await reg.showNotification(r.title, o); };
+    try { if (reg) return await (navigator.locks ? navigator.locks.request('todo-bell', put) : put()); } catch (e) {}       // open in two tabs: it rings once
+    delete o.actions; try { const n = new Notification(r.title, o); n.onclick = () => { root.focus(); n.close(); this.clicked(Object.assign({ bell: 'open' }, data)); }; } catch (e) {}
+  },
+  clicked(m) {
+    const key = m.id + '@' + m.occ, min = +m.bell;
+    if (m.bell === 'open') { root.onIntent(m.id ? 'task:' + key : 'today'); return; }
+    this.again.delete(key);
+    this.inbox.push({ a: min ? 'snooze' : 'done', id: m.id, occ: m.occ, at: Date.now() + (min || 0) * 60000 }); root.onAppFocus();
+  }
+};
+if (web && navigator.serviceWorker) { navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.bell) bell.clicked(e.data); }); navigator.serviceWorker.startMessages(); }
+
 const N = {
   isApp: !!A, isWeb: web,
   version() { return safe('version') || '2.0.17'; },
@@ -95,24 +161,26 @@ const N = {
   /* What was typed but not saved when the app went to the background ('' = nothing). */
   keepDraft(json) { if (A) { safe('keepDraft', json); return; } try { if (json) localStorage.setItem(KEY + '-draft', json); else localStorage.removeItem(KEY + '-draft'); } catch (e) {} },
   takeDraft() { if (A) return safe('takeDraft') || ''; try { const s = localStorage.getItem(KEY + '-draft') || ''; localStorage.removeItem(KEY + '-draft'); return s; } catch (e) { return ''; } },
-  takeInbox() { try { return JSON.parse(safe('takeInbox') || '[]'); } catch (e) { return []; } },
+  takeInbox() { if (!A) return bell.inbox.splice(0); try { return JSON.parse(safe('takeInbox') || '[]'); } catch (e) { return []; } },
   takeShared() { return A ? String(safe('takeShared') || '') : ''; },
 
-  setReminders(list) { safe('setReminders', JSON.stringify(list)); },
+  /* On the PC: 'on', 'off', 'denied' (the browser has blocked them) or 'no' (this browser or address cannot). */
+  bell: { state: () => bell.state(), turn: on => bell.turn(on) },
+  setReminders(list) { if (A) safe('setReminders', JSON.stringify(list)); else if (bell.state() === 'on') bell.set(list); },
   setCountdown(list) { safe('setCountdown', JSON.stringify(list)); },
   pinWidget(month) { return safe('pinWidget', !!month) === true; },
   setWidget(obj) { safe('setWidget', JSON.stringify(obj)); },
   setMonths(obj) { safe('setMonths', JSON.stringify(obj)); },
   hasMonths() { return safe('hasMonths') === true; },
-  setBadge(n, text) { safe('setBadge', n | 0, text || ''); },
+  setBadge(n, text) { if (A) safe('setBadge', n | 0, text || ''); else if (navigator.setAppBadge) navigator.setAppBadge(n | 0).catch(() => {}); },       // on the PC: only when installed
   vibrate(ms) { if (A) safe('vibrate', ms | 0); else if (navigator.vibrate) navigator.vibrate(ms); },
   status() { try { return JSON.parse(safe('status') || '{}'); } catch (e) { return {}; } },
   fontScale() { const f = +N.status().font; return f > 0 ? f : 1; },
   openSettings(which) { safe('openSettings', which); },
-  testReminder(title, text) { safe('testReminder', title, text); },
+  testReminder(title, text) { if (A) safe('testReminder', title, text); else setTimeout(() => bell.show({ key: 'test', at: Date.now(), title, text, kind: 'test' }), 5000); },
   setBars(status, nav, lightNav) { safe('setBars', status, nav, !!lightNav); },
-  focusAlarm(at, title, text) { safe('focusAlarm', at, title, text); },
-  focusCancel() { safe('focusCancel'); },
+  focusAlarm(at, title, text) { if (A) safe('focusAlarm', at, title, text); else if (bell.state() === 'on') { bell.focus = { key: 'focus', at, title, text, kind: 'focus' }; bell.start(); bell.tick(); } },
+  focusCancel() { safe('focusCancel'); bell.focus = null; },
   openUrl(url) { if (A) safe('openUrl', url); else window.open(url, '_blank', 'noopener'); },
 
   async saveFile(name, mime, text) {

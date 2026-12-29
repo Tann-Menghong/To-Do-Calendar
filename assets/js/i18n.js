@@ -256,6 +256,13 @@ const D = {
   remDue: ['Due {t}', 'ដល់កំណត់ {t}'], sumTitle: ['Today: {n} tasks', 'ថ្ងៃនេះ៖ {n} ការងារ'], sumTitle1: ['Today: {n} task', 'ថ្ងៃនេះ៖ {n} ការងារ'],
   late1: ['overdue', 'ហួសកំណត់'], focusOn: ['Focusing on {t}', 'កំពុងផ្តោតលើ {t}'], focusFree: ['Focus session', 'ពេលផ្តោតអារម្មណ៍'],
   minutesW: ['minutes', 'នាទី'], doneOf: ['{a}/{b}', '{a}/{b}'], noTitle: ['Add a title first', 'សូមបញ្ចូលចំណងជើងសិន'],
+  keysT: ['Keyboard shortcuts', 'ផ្លូវកាត់ក្ដារចុច'], kQuick: ['Quick add', 'បន្ថែមរហ័ស'], kDay: ['Another day', 'ថ្ងៃផ្សេងទៀត'], kPage: ['Another month or week', 'ខែ ឬសប្តាហ៍ផ្សេងទៀត'],
+  kPrint: ['Print the calendar or the list', 'បោះពុម្ពប្រតិទិន ឬបញ្ជី'], kMouse: ['Mouse: double-click a day to add a task there. Drag a task to move it to another day or time.', 'កណ្ដុរ៖ ចុចពីរដងលើថ្ងៃ ដើម្បីបន្ថែមការងារ។ អូសការងារ ដើម្បីផ្លាស់ទៅថ្ងៃ ឬម៉ោងផ្សេង។'],
+  testBody: ['It works. Your reminders look like this.', 'ដំណើរការហើយ។ ការរំលឹករបស់អ្នកមានរូបរាងបែបនេះ។'],
+  webRemT: ['Reminders on this PC', 'ការរំលឹកនៅលើកុំព្យូទ័រនេះ'], webRem: ['Show reminders in this browser', 'បង្ហាញការរំលឹកក្នុងកម្មវិធីរុករកនេះ'], webRemOff: ['Off in this browser', 'បិទក្នុងកម្មវិធីរុករកនេះ'],
+  webRemNote: ['They come while this page is open, also when it is in the background. Your phone reminds you too.', 'វាលេចឡើងពេលទំព័រនេះបើក ទោះបីវានៅផ្ទៃខាងក្រោយក៏ដោយ។ ទូរស័ព្ទរបស់អ្នកក៏រំលឹកដែរ។'],
+  webRemNo: ['The browser allows this only at http://localhost:8787, on the PC where the companion runs.', 'កម្មវិធីរុករកអនុញ្ញាតតែនៅ http://localhost:8787 លើកុំព្យូទ័រដែលបើក companion ប៉ុណ្ណោះ។'],
+  webRemDenied: ['The browser has blocked notifications for this page. Click the icon to the left of the address, allow notifications, then switch this on.', 'កម្មវិធីរុករកបានបិទការជូនដំណឹងសម្រាប់ទំព័រនេះ។ ចុចរូបតូចនៅខាងឆ្វេងអាសយដ្ឋាន អនុញ្ញាតការជូនដំណឹង រួចបើកមុខងារនេះ។'],
   wkHint: ['Click an empty place to add a task at that time. Drag a task to another time or day.', 'ចុចកន្លែងទំនេរ ដើម្បីបន្ថែមការងារនៅម៉ោងនោះ។ អូសការងារទៅម៉ោង ឬថ្ងៃផ្សេង។'],
   dragHint: ['Drop on a day to move', 'ទម្លាក់លើថ្ងៃដើម្បីផ្លាស់'], loadFail: ['Loading took too long', 'ផ្ទុកយូរពេក']
 };

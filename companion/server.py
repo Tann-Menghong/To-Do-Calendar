@@ -435,6 +435,7 @@ def main():
     ap.add_argument('--verbose', action='store_true')
     a = ap.parse_args()
     mimetypes.add_type('text/javascript', '.js')
+    mimetypes.add_type('application/manifest+json', '.webmanifest')
     cfg = load_config()
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True

@@ -87,14 +87,14 @@ let syncTimer = 0;
 const sent = {};
 function once(name, obj, fn) { const j = JSON.stringify(obj); if (sent[name] === j) return; sent[name] = j; fn(obj); }
 function syncNative(now) {
-  if (!N.isApp) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => { try { doSyncNative(Date.now()); } catch (e) { window.__showErr && window.__showErr('sync: ' + e.message); } }, now === true ? 0 : 250);
 }
 function doSyncNative(now) {
-  const today = L.todayKey(now);
-  once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400), open: L.reminded(store, now),
+  const today = L.todayKey(now), late = L.lateList(store.tasks, now).length;
+  if (N.isApp || N.bell.state() === 'on') once('rem', { items: L.reminders(store, now, remText, sumText, workText).slice(0, 400), open: L.reminded(store, now),
     labels: { done: t('complete'), snooze: t('uMin', { n: S.snoozeMin }), hour: t('in60'), dismiss: t('close'), snoozeMin: S.snoozeMin, app: t('app') } }, N.setReminders);
+  if (!N.isApp) { once('badge', late, N.setBadge); return; }
   const up = L.upcoming(store.tasks, now, 7).slice(0, 60).map(i => ({ id: i.t.id, occ: i.k, title: i.t.title, at: i.due, when: whenText(i) }));
   if (S.work && S.workWidget !== false) {
     const wt = { go: 'wmGo', start: 'wmStart', back: 'wmBack', break: 'wmBreak', leave: 'wmLeave' };
@@ -110,7 +110,7 @@ function doSyncNative(now) {
     const old = list.filter(i => i.k < k).map(i => row(i, true)), own = L.instances(store.tasks, k, k).filter(i => !i.done && i.t.kind !== 'event').sort((a, b) => a.due - b.due).map(i => row(i));
     return { k, rows: [...old.slice(0, 3), ...own, ...old.slice(3)].slice(0, 12), n: list.length, late: list.length ? t('overdueN', { n: list.length }) : '' };
   });
-  const late = L.lateList(store.tasks, now).length, h = heroItem(now);
+  const h = heroItem(now);
   const ac = ACCENTS[S.accent] || ACCENTS.vermilion;
   once('widget', { label: t('nextUp'), empty: t('allClear'), pin: h && h.t.pin ? { id: h.t.id, occ: h.k, title: h.t.title, at: h.due, when: whenText(h) } : null,
     up: up.slice(0, 40), days, clear: t('eDay'), badge: !!S.badge, color: ac[0] }, N.setWidget);
@@ -134,13 +134,13 @@ function monthData(today) {
 }
 
 /* ---------- theme and text ---------- */
-function dark() { return S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches); }
+function dark() { return !ui.paper && (S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)); }
 function applyTheme() {
   const d = dark(), ac = ACCENTS[S.accent] || ACCENTS.vermilion, r = document.documentElement;
   r.dataset.theme = d ? 'dark' : 'light';
   r.style.setProperty('--hot', d ? ac[2] : ac[0]);
   r.style.setProperty('--hot2', d ? ac[3] : ac[1]);
-  const fs = (S.size || 100) / 100, z = N.fontScale();         // the phone's own font size comes on top (Android adds it by itself)
+  const fs = ui.paper === 'side' ? 1 : (S.size || 100) / 100, z = N.fontScale();         // the phone's own font size comes on top (Android adds it by itself)
   r.style.setProperty('--fs', fs); r.style.setProperty('--z', z);
   PX = Math.round(56 * Math.max(1, fs * z)); ui.zoom = fs * z;
   r.lang = S.lang === 'km' ? 'km' : 'en';
@@ -150,12 +150,27 @@ function applyTheme() {
    data-wide (a PC, a tablet, a phone on its side): the pages in a bar at the side and two columns.
    data-roomy: also the names of the tasks in the month; ui.big is the height for that. */
 function room() {
+  if (ui.paper) { ui.big = SHEET; for (const a of ['big', 'short', 'wide', 'roomy']) document.documentElement.removeAttribute('data-' + a); return true; }
   if (document.body.classList.contains('kb') && ui.width === innerWidth) return false;          // lower only because of the keyboard on the screen
   const r = document.documentElement, z = Math.max(1, ui.zoom || 1), w = (ui.width = innerWidth) / z, h = innerHeight / z, short = h <= 480 && screen.width > screen.height && w >= 560;
   r.toggleAttribute('data-big', ui.zoom > 1.2 && w < 760); r.toggleAttribute('data-short', short); r.toggleAttribute('data-wide', short || w >= 760);
   const big = w >= 1000 && h >= 560 ? innerHeight : 0, was = ui.big; ui.big = big; r.toggleAttribute('data-roomy', !!big);
   return was !== big;
 }
+/* On paper (Ctrl+P on the PC): the month, the week and the year fill one sheet on its side, everything else is an upright list. The page is
+   drawn for the paper and put back afterwards. The sizes, in px and without the margins, fit A4 and Letter. */
+const SHEET = 706, SHEET_UP = 960;
+function paper(on) {
+  if (on === !!ui.paper || !ui.ready) return;
+  const cal = ui.page === 'cal' && $('#sheet').hidden, y = scrollY; let st = $('#paper');
+  ui.paper = on && (cal && !/day|agenda/.test(S.calMode || 'month') ? 'side' : 'up');
+  if (!st) { st = document.createElement('style'); st.id = 'paper'; document.head.append(st); }
+  st.textContent = on ? `@page{size:${ui.paper === 'side' ? 'landscape' : 'portrait'};margin:10mm}` : '';
+  applyTheme(); renderAll();
+  if (on) document.title = t('app') + ' ' + (cal ? $('#mon').firstChild.textContent : L.todayKey()); else scrollTo(0, y);      // the name of a PDF
+}
+const fitPaper = (free, a, b) => { if (ui.paper) PX = Math.max(20, Math.min(56, Math.floor(free / (b - a)))); };       // the hours fit on the sheet
+addEventListener('beforeprint', () => paper(true)); addEventListener('afterprint', () => paper(false));
 /* The lock and welcome screens are full-screen accent colour: give the phone's bars the same colour there. */
 function syncBars() {
   const d = dark(), ac = ACCENTS[S.accent] || ACCENTS.vermilion, full = !$('#lock').hidden || !$('#ob').hidden;
@@ -201,7 +216,8 @@ function renderHero(now) {
   if ($('#h-date').textContent !== dl) $('#h-date').textContent = dl;
   if ($('#h-moon').textContent !== ml) $('#h-moon').textContent = ml;
   const nl = $('#nav-late'), nt = lateN ? I.num(lateN) : '';
-  if (nl.textContent !== nt) { nl.textContent = nt; nl.hidden = !lateN; }
+  if (nl.textContent !== nt) { nl.textContent = nt; nl.hidden = !lateN; if (!N.isApp) syncNative(); }
+  if (!N.isApp && !ui.paper) document.title = (nt ? `(${nt}) ` : '') + t('app');                    // in the browser's tab: how many are overdue
   renderWork(now);
 }
 
@@ -374,7 +390,7 @@ function dots(list, evs = []) {
     evs.slice(0, Math.max(1, 3 - open.length - done.length)).map(e => `<u class="pe" style="${phC(e)}"></u>`).join('');
 }
 function renderCal() {
-  const mode = S.calMode || 'month', today = L.todayKey();
+  const mode = S.calMode || 'month', today = ui.paper ? '' : L.todayKey(), sel = ui.paper ? '' : ui.sel;
   $$('#calmode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   const box = $('#calbody');
   if (mode === 'month') {
@@ -388,7 +404,7 @@ function renderCal() {
       const k = L.key(new Date(y, m, d)), list = map[k] || [], hn = hol(k), mo = moon(k), ph = phoneOn(k, list);
       const tasks = list.filter(i => i.t.kind !== 'event'), deg = tasks.length ? Math.round(360 * tasks.filter(i => i.done).length / tasks.length) : 0;
       const lab = I.fDate(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? `, ${list.length}` : '') + (ph.length ? ', ' + t('phN', { n: ph.length }) : '') + (hn ? ', ' + hn : '') + (mo && mo.holy ? ', ' + t('holyDay') : '');
-      const cls = `day${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}${mo && mo.holy ? ' mo' + mo.holy : ''}`;
+      const cls = `day${k === today ? ' today' : ''}${k === sel ? ' sel' : ''}${hn ? ' hol' : ''}${mo && mo.holy ? ' mo' + mo.holy : ''}`;
       if (fits) { h += bigDay(k, cls, lab, list, ph, hn, mo, fits.n); continue; }
       h += `<button class="${cls}" data-k="${k}" data-drop aria-label="${esc(lab)}"><b${deg ? ` class="pr" style="--p:${deg}deg"` : ''}>${I.num(d)}</b><i>${dots(list, ph)}</i></button>`;
     }
@@ -425,20 +441,28 @@ function renderCal() {
     let h = '<div class="yr">';
     for (let m = 0; m < 12; m++) {
       const lead = (new Date(y, m, 1).getDay() - S.weekStart + 7) % 7;
-      let cells = '<s class="e"></s>'.repeat(lead);
+      let cells = (ui.paper ? I.fWeekdays(S.weekStart).map(d => `<s class="w">${esc(d)}</s>`).join('') : '') + '<s class="e"></s>'.repeat(lead);
       for (let d = 1; d <= L.dim(y, m); d++) {
         const k = L.key(new Date(y, m, d)), n = (map[k] || []).length;
-        cells += `<s class="${n ? 'h' + Math.min(n, 3) : ''}${k === today ? ' t' : ''}"></s>`;
+        cells += `<s class="${n ? 'h' + Math.min(n, 3) : ''}${k === today ? ' t' : ''}${ui.paper && hol(k) ? ' hol' : ''}">${ui.paper ? I.num(d) : ''}</s>`;
       }
       h += `<button class="ym" data-mon="${m}"><h4>${esc(I.fmt(new Date(y, m, 1), { month: 'long' }))}</h4><div>${cells}</div></button>`;
     }
-    box.innerHTML = h + '</div>';
+    box.innerHTML = h + '</div>' + (ui.paper ? holidaysOf(y) : '');
   }
 }
 /* The big month: how tall a day is, so that all weeks fit on the screen, and how many lines fit below its number. */
+/* The public holidays of a year with their names, for the printed year. */
+function holidaysOf(y) {
+  const runs = []; let last;
+  for (let k = `${y}-01-01`; k <= `${y}-12-31`; k = L.addDays(k, 1)) { const n = hol(k); if (n && last && last.n === n && L.addDays(last.b, 1) === k) last.b = k; else if (n) runs.push(last = { n, a: k, b: k }); }
+  const d = k => I.fDate(k, { month: 'short', day: 'numeric' });
+  return `<p class="yh">${runs.map(r => `<span><b>${esc(d(r.a) + (r.b > r.a ? ' – ' + d(r.b) : ''))}</b> ${esc(r.n)}</span>`).join('')}</p>`;
+}
 function bigMonth(weeks) {
-  const em = 16 * ui.zoom, line = 1.35 * em + 2, h = Math.floor(Math.max(1.5 * em + 9 + 2 * line, (ui.big - 13.9 * em - 5 * weeks) / weeks));
-  return { h, n: Math.floor((h - 1.5 * em - 7) / line) };
+  const em = 16 * ui.zoom, [day, name, top] = ui.paper ? [1.3, 1.05, 4.1] : [1.5, 1.35, 13.9], line = name * em + 2;
+  const h = Math.floor(Math.max(day * em + 9 + 2 * line, (ui.big - top * em - 5 * weeks) / weeks));
+  return { h, n: Math.floor((h - day * em - 7) / line) };
 }
 const moonDay = mo => mo ? `<small class="ml${mo.holy ? ' h' : ''}">${mo.holy ? MOONS[mo.holy * 2 % 8] + ' ' : ''}${esc(t(mo.up ? 'moonUpS' : 'moonDownS', { d: mo.d }))}</small>` : '';
 function bigDay(k, cls, lab, list, ph, hn, mo, n) {
@@ -469,15 +493,15 @@ function lineHtml(d, a, b, left) {                 // left: the room for the hou
   let h = `<div class="tline" data-a="${a}" data-k="${d.k}" data-drop style="height:${(b - a) * PX}px;--l:${left}">`;
   for (let i = a; i < b; i++) h += `<div class="tlh" style="top:${(i - a) * PX}px">${left === '0px' ? '' : `<small class="num">${esc(hh(i))}</small>`}</div>`;
   h += d.work.map(p => `<div class="tlw" style="top:${y(p.rs)}px;height:${y(p.re) - y(p.rs)}px"><small>💼</small></div>`).join('');
-  h += L.lanes(d.timed).map(x => { const top = y(x.s), at = `top:${top}px;height:${Math.max(Math.round(PX * .46), y(x.e) - top - 2)}px;left:calc(var(--l) + (100% - var(--l)) * ${x.lane / x.of});width:calc((100% - var(--l)) / ${x.of} - 3px);`;
-    if (x.p) return `<button class="tlb pe" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, d.k)))}</small></button>`;
-    const c = catOf(x.i.t.cat); return `<button class="tlb${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(tight(I.fTime(x.i.t.time)))}</small></button>`; }).join('');
+  h += L.lanes(d.timed).map(x => { const top = y(x.s), ht = Math.max(Math.round(PX * .46), y(x.e) - top - 2), one = ht < (left === '0px' ? 34 : 40) * Math.max(1, ui.zoom) ? ' one' : '', at = `top:${top}px;height:${ht}px;left:calc(var(--l) + (100% - var(--l)) * ${x.lane / x.of});width:calc((100% - var(--l)) / ${x.of} - 3px);`;
+    if (x.p) return `<button class="tlb pe${one}" ${phAt(x.p, at)}><b>${esc(phName(x.p))}</b> <small class="num">${esc(tight(phTime(x.p, d.k)))}</small></button>`;
+    const c = catOf(x.i.t.cat); return `<button class="tlb${one}${x.i.done ? ' done' : ''}" data-id="${esc(x.i.t.id)}" data-k="${x.i.k}" style="${at}--c:${esc(c ? c.color : 'var(--hot)')}"><b>${esc(x.i.t.title)}</b> <small class="num">${esc(tight(I.fTime(x.i.t.time)))}</small></button>`; }).join('');
   if (d.k === L.todayKey(now)) h += `<div class="tln" id="tl-now" data-base="${d.base}" style="top:${y(now)}px"${d.hr(now) < a || d.hr(now) > b ? ' hidden' : ''}></div>`;
   return h + '</div>';
 }
 function dayView(box) {
   const k = ui.sel, hn = hol(k); calsWant(k);
-  const d = lineOf(k), [a, b] = hoursOf([d]);
+  const d = lineOf(k), [a, b] = hoursOf([d]); fitPaper(SHEET_UP - 150, a, b);
   $('#mon').textContent = I.fDate(k, { weekday: 'short', month: 'short', day: 'numeric' });
   box.innerHTML = `<div class="tlt">${hn ? `<span class="holtag">${esc(hn)}</span>` : ''}${holyTag(k)}${d.days.map(e => phChip(e, k)).join('')}${d.loose.map(i => chip(i)).join('')}</div>` +
     (k >= L.todayKey() && L.planTasks(store.tasks, k).length ? `<button class="btn sm planb" data-plan="${k}">🗓 ${esc(t('planDay'))}</button>` : '') +
@@ -485,8 +509,9 @@ function dayView(box) {
 }
 /* The week on a big screen: the days, what lasts all day, and a time line for each day. */
 function weekPlan(box, from) {
-  const today = L.todayKey(), days = [0, 1, 2, 3, 4, 5, 6].map(i => lineOf(L.addDays(from, i))), [a, b] = hoursOf(days);
-  const head = days.map(({ k }) => { const mo = moon(k), hn = hol(k); return `<button class="wkd${k === today ? ' today' : ''}${k === ui.sel ? ' sel' : ''}${hn ? ' hol' : ''}" data-k="${k}" data-drop><small>${esc(I.fDate(k, { weekday: 'short' }))}</small><b>${I.num(L.pk(k).getDate())}</b>${moonDay(mo)}</button>`; });
+  const today = ui.paper ? '' : L.todayKey(), sel = ui.paper ? '' : ui.sel, days = [0, 1, 2, 3, 4, 5, 6].map(i => lineOf(L.addDays(from, i))), [a, b] = hoursOf(days);
+  fitPaper(SHEET - 140 - 20 * Math.max(...days.map(d => d.days.length + d.loose.length + (hol(d.k) ? 1 : 0))), a, b);
+  const head = days.map(({ k }) => { const mo = moon(k), hn = hol(k); return `<button class="wkd${k === today ? ' today' : ''}${k === sel ? ' sel' : ''}${hn ? ' hol' : ''}" data-k="${k}" data-drop><small>${esc(I.fDate(k, { weekday: 'short' }))}</small><b>${I.num(L.pk(k).getDate())}</b>${moonDay(mo)}</button>`; });
   const rows = days.map(d => { const hn = hol(d.k); return `<div data-k="${d.k}" data-drop>${hn ? `<span class="holtag" title="${esc(hn)}">${esc(hn)}</span>` : ''}${d.days.map(e => phChip(e, d.k)).join('')}${d.loose.map(i => chip(i)).join('')}</div>`; });
   let hours = ''; for (let i = a; i < b; i++) hours += `<small class="num" style="top:${(i - a) * PX}px">${esc(hh(i).replace(/:(?:00|០០)(?=\s)/, ''))}</small>`;
   box.innerHTML = `<div class="wkp"><div class="wkh"><i></i>${head.join('')}</div><div class="wka"><small>${esc(t('allDay'))}</small>${rows.join('')}</div>` +
@@ -560,7 +585,7 @@ function rowHtml(i, now) {
   if (x.est) meta.push('⏱ ' + estText(x.est));
   if (x.repeat) { meta.push(I.repeatLabel(x.repeat)); const s = ev ? 0 : L.habitStreak(x, L.todayKey(now)); if (s >= 2) meta.push('🔥 ' + I.num(s)); }
   if (x.notes) meta.push(x.notes.split('\n')[0].slice(0, 60));
-  const open = !i.done && x.subs.length > 0 && !ui.select && (ui.subs.has(x.id) !== onTasks());   // steps show on Tasks, fold on other pages; a tap flips it
+  const open = !i.done && x.subs.length > 0 && !ui.select && (ui.paper || ui.subs.has(x.id) !== onTasks());   // steps show on Tasks, fold on other pages; a tap flips it
   const steps = x.subs.length ? `<button class="stp num" data-steps aria-expanded="${open}" aria-label="${esc(t('fSubs'))}">${esc(I.num(x.subs.filter(s => s.d).length) + '/' + I.num(x.subs.length))}<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>` : '';
   return `<li class="row${i.done ? ' done' : ''} p${x.prio}" data-id="${esc(x.id)}" data-k="${i.k}" data-key="${esc(i.key)}">
     ${ui.select ? `<button class="pick" aria-pressed="${ui.picked.has(i.key)}" aria-label="${esc(t('select'))}"><i>${CHECK}</i></button>` : ''}
@@ -1380,12 +1405,13 @@ function renderFocus() {
   $('#f-task').textContent = r.title ? t('focusOn', { t: r.title }) : t('focusFree');
   $('#f-go').textContent = r.endAt ? t('pause') : (r.left < total ? t('resume') : t('start'));
 }
+function focusRing() { const r = store.run; if (r && r.endAt > Date.now()) N.focusAlarm(r.endAt, t(r.phase === 'work' ? 'focusDone' : 'breakDone'), r.title || t('focusFree')); }
 function focusGo() {
   const r = store.run; if (!r) return;
   if (r.endAt) { r.left = Math.max(0, r.endAt - Date.now()); r.endAt = 0; N.focusCancel(); }
   else {
     r.endAt = Date.now() + r.left; if (!r.start) r.start = Date.now();
-    N.focusAlarm(r.endAt, t(r.phase === 'work' ? 'focusDone' : 'breakDone'), r.title || t('focusFree'));
+    focusRing();
   }
   N.save(JSON.stringify(store)); renderFocus();
 }
@@ -1499,6 +1525,7 @@ function setSummary(id, st) {
       return [t('on'), t('nDaysWk', { n: I.num(n) }), S.workTravel ? '🚗 ' + t('uMin', { n: I.num(S.workTravel) }) : ''].filter(Boolean).join(' · ');
     }
     case 'rem': {
+      if (!N.isApp && N.bell.state() !== 'on') return t('webRemOff');
       const bad = remProblems(st);
       if (bad) return '⚠️ ' + t('needsFix');
       return [S.rems.length ? S.rems.map(m => I.remLabel(m)).slice(0, 2).join(', ') : t('off'),
@@ -1525,6 +1552,12 @@ function settingsHome(st) {
   }
   return h.join('');
 }
+/* The page on the PC: reminders in this browser. */
+function bellCard() {
+  const b = N.bell.state();
+  return card(t('webRemT'), `<label class="sw"><span>${esc(t('webRem'))}</span><input type="checkbox" id="s-bell" ${b === 'on' ? 'checked' : ''}${b === 'no' ? ' disabled' : ''}></label>
+    <p class="note">${esc(t(b === 'no' ? 'webRemNo' : b === 'denied' ? 'webRemDenied' : 'webRemNote'))}</p>` + (b === 'on' ? `<div class="acts"><button class="btn sm" data-act="test">${esc(t('testRem'))}</button></div>` : ''));
+}
 function settingsPage(id, st, ai) {
   const mins = n => t('uMin', { n: I.num(n) });
   switch (id) {
@@ -1543,10 +1576,10 @@ function settingsPage(id, st, ai) {
           + `<p class="hint">${esc(t('payHint'))}</p>`)
         + card(t('cTravel'), sel('workTravel', t('wTravel'), [0, 5, 10, 15, 20, 25, 30, 40, 45, 60, 90].map(m => [m, m ? mins(m) : t('off')]))
           + `<p class="hint">${esc(t('wTravelHint'))}</p>`
-          + (N.isApp ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? mins(m) : t('remAt')])) + sel('workBreaks', t('wBreaks'), [0, 30, 45, 60, 90, 120].map(m => [m, m ? t('everyMin', { n: I.num(m) }) : t('off')])) + sw('workWidget', t('wsWidget')) : ''));
+          + (N.isApp || N.bell.state() === 'on' ? sw('workRemind', t('workRemind')) + sel('workAhead', t('workAhead'), [0, 5, 10, 15, 30].map(m => [m, m ? mins(m) : t('remAt')])) + sel('workBreaks', t('wBreaks'), [0, 30, 45, 60, 90, 120].map(m => [m, m ? t('everyMin', { n: I.num(m) }) : t('off')])) : '') + (N.isApp ? sw('workWidget', t('wsWidget')) : ''));
     }
     case 'rem':
-      return (N.isApp ? card(t('cCheck'), ck(t('ckNotif'), st.notif !== false, 'notif') + ck(t('ckExact'), st.exact !== false, 'exact') + ck(t('ckBatt'), st.battery !== false, 'battery') + ck(t('ckFull'), st.fullscreen !== false, 'fullscreen')
+      return (N.isApp ? '' : bellCard()) + (N.isApp ? card(t('cCheck'), ck(t('ckNotif'), st.notif !== false, 'notif') + ck(t('ckExact'), st.exact !== false, 'exact') + ck(t('ckBatt'), st.battery !== false, 'battery') + ck(t('ckFull'), st.fullscreen !== false, 'fullscreen')
           + `<p class="note">${esc(/vivo|iqoo/i.test(st.maker || '') ? t('vivoNote') : t('battNote'))}</p><div class="acts"><button class="btn sm" data-open="appinfo">${esc(t('appInfo'))}</button></div>`) : '')
         + card(t('cDefaults'), `<div class="fl"><span>${esc(t('defRems'))}</span><div class="chips" id="s-rems">${remHtml(S.rems)}</div></div>
     <label><span>${esc(t('allDayTime'))}</span><input type="time" data-set="allDayTime" value="${esc(S.allDayTime)}"></label>
@@ -1604,7 +1637,7 @@ function settingsPage(id, st, ai) {
       return card('', `<div class="about"><b>${esc(t('app'))}</b><span>${esc(t('version', { v: VERSION }))}</span></div>`)
         + card(t('cUpd'), sw('updateCheck', t('autoUpd')) + (N.canInstall() ? sw('autoInstall', t('autoInst')) : '') + `<p class="note" id="s-upd"></p><p class="note" id="s-updlog"></p>
     <div class="acts"><button class="btn sm pri" data-act="upd">${esc(t('checkUpd'))}</button></div>`)
-        + card('', `<div class="acts"><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button></div>`);
+        + card('', `<div class="acts"><button class="btn sm" data-act="gh">${esc(t('projectPage'))}</button><button class="btn sm" data-act="guide">${esc(t('guide'))}</button>${N.isApp ? '' : `<button class="btn sm" data-act="keys">${esc(t('keysT'))}</button>`}</div>`);
   }
   return '';
 }
@@ -1663,6 +1696,7 @@ $('#p-set').addEventListener('change', e => {
   if (el.id === 's-lock') { if (el.checked) setPin(); else { S.lock = false; S.pinHash = ''; persist(); renderSettings(); } return; }
   if (el.dataset.cc) { const c = catOf(el.dataset.cc); if (c) { c.color = el.value; c.up = Date.now(); persist(); renderList(); } return; }
   if (el.dataset.cn) { const c = catOf(el.dataset.cn); if (c && el.value.trim()) { if (S.lang === 'km') c.km = el.value.trim(); else c.name = el.value.trim(); c.up = Date.now(); persist(); renderList(); } return; }
+  if (el.id === 's-bell') { el.disabled = true; N.bell.turn(el.checked).then(() => { delete sent.rem; syncNative(true); focusRing(); if (ui.panel === 'p-set') renderSettings(); }); return; }
   if (el.id === 's-cal') { el.disabled = true; phoneSwitch(el.checked); return; }
   if (el.dataset.cal) { N.cal.show(el.dataset.cal, el.checked); calsReset(); renderAll(); return; }
   if (el.id === 's-woff') {
@@ -1710,7 +1744,7 @@ $('#p-set').addEventListener('click', async e => {
 });
 async function settingsAction(act) {
   switch (act) {
-    case 'test': N.testReminder(t('app'), t('testRem')); toast(t('testSent')); break;
+    case 'test': N.testReminder(t('app'), t('testBody')); toast(t('testSent')); break;
     case 'addcat': store.cats.push({ id: L.uid(), name: t('fCat') + ' ' + (store.cats.length + 1), color: '#1f8a8a', up: Date.now() }); persist(); renderSettings(); renderList(); break;
     case 'ping': { const p = await window.AI.ping(true); $('#s-ping').textContent = p.ok ? t('connOk', { n: p.info.name || 'PC' }) : t('connFail', { e: p.err || '?' }); loadPcModels(); break; }
     case 'aidl': {
@@ -1772,6 +1806,7 @@ async function settingsAction(act) {
     case 'upd': await checkUpdate(true); break;
     case 'gh': N.openUrl('https://github.com/' + REPO); break;
     case 'guide': closeSheet(); showOnboarding(); break;
+    case 'keys': showKeys(); break;
   }
 }
 
@@ -1792,7 +1827,7 @@ function goBackTo(name) {
   withUndo(t('bkDone', { d: I.fDate(name.slice(0, 10), { month: 'short', day: 'numeric' }) }), before);
 }
 /* On the PC: the phone synced with the companion while this page was open. */
-window.onRemote = j => { dropUndo(); Object.assign(store, L.merge(store, j)); ui.heroKey = null; if (!G.mode) renderAll(); };
+window.onRemote = j => { dropUndo(); Object.assign(store, L.merge(store, j)); ui.heroKey = null; if (!G.mode) renderAll(); syncNative(); };
 const look = async () => { const j = !G.mode && await N.pull(); if (j) window.onRemote(j); };
 async function syncPC(quiet) {
   if (N.isWeb || !S.pcUrl || !S.pcKey) { if (!quiet) toast(t('syncFail', { e: t('pcAddr') })); return; }
@@ -2103,6 +2138,13 @@ const KEYS = {
   ArrowLeft: () => calOnly(() => calStep(-1)), ArrowRight: () => calOnly(() => calStep(1)), ArrowUp: () => calStep(-7), ArrowDown: () => calStep(7),
   KeyS: openSettings
 };
+function showKeys() {
+  const rows = [['N', t('newTask')], ['Q', t('kQuick')], ['/', t('search')], ['1 2 3', ['today', 'pCal', 'pTasks'].map(k => t(k)).join(' · ')], ['M W D A Y', ['month', 'week', 'tDay', 'agenda', 'year'].map(k => t(k)).join(' · ')], ['T', t('today')],
+    ['← → ↑ ↓', t('kDay')], ['PageUp PageDown', t('kPage')], ['S', t('settings')], ['Ctrl+Enter', t('save')], ['Esc', t('close')], ['Ctrl+P', t('kPrint')], ['?', t('keysT')]];
+  $('#p-keys').innerHTML = `<div class="ph"><h2>${esc(t('keysT'))}</h2><button class="ib" data-close aria-label="${esc(t('close'))}">${X}</button></div>
+    <dl class="keys">${rows.map(([k, s]) => `<dt>${k.split(' ').map(x => x.split('+').map(y => `<kbd>${esc(y)}</kbd>`).join('+')).join(' ')}</dt><dd>${esc(s)}</dd>`).join('')}</dl><p class="note">${esc(t('kMouse'))}</p>`;
+  openPanel('p-keys');
+}
 function calView(m) { S.calMode = m; ui.month = firstOfMonth(ui.sel); persist(); setPage('cal', ui.sel); }
 const calOnly = fn => { if (ui.page !== 'cal') return false; fn(); };
 /* The arrows go from day to day; up and down from week to week, but only in the month: elsewhere they scroll the page. */
@@ -2116,6 +2158,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ui.panel === 'p-edit') { e.preventDefault(); $('#p-edit').requestSubmit(); return; }
   if (!ui.ready || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !$('#sheet').hidden || !$('#lock').hidden || !$('#ob').hidden || e.target.matches('input,select,textarea')) return;
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('#calbody [role=button]')) { e.preventDefault(); e.target.click(); return; }
+  if (e.key === '?' || (e.shiftKey && e.code === 'Slash')) { e.preventDefault(); showKeys(); return; }
   if (e.shiftKey || (e.repeat && !/^Arrow|^Page/.test(e.code))) return;
   const f = KEYS[e.code]; if (f && f() !== false) e.preventDefault();
 });
@@ -2219,10 +2262,11 @@ if ('IntersectionObserver' in window) {
   setInterval(() => { if (!G.mode) renderList(); }, 60000);        // not while a row is being moved
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !N.isApp) { ui.heroKey = null; renderAll(); look(); } });
   if (!N.isApp) document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); else N.keepDraft(''); });
-  if (N.isWeb) { window.addEventListener('focus', look); setInterval(() => { if (!document.hidden) look(); }, 20000); }
+  if (N.isWeb) { window.addEventListener('focus', look); setInterval(() => { if (!document.hidden || N.bell.state() === 'on') look(); }, 20000); }
   if (S.autoSync) syncPC(true);
   if (S.updateCheck && Date.now() - (S.lastUpdateCheck || 0) > 86400000) checkUpdate(false);
   if (store.run && store.run.endAt) focusTick(Date.now());
+  if (!N.isApp) focusRing();                                       // Android keeps this alarm by itself
   const i = new URLSearchParams(location.search).get('open') || ui.wait; ui.ready = true; takeDraft(); if (i) window.onIntent(i);
 })();
 }

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>To-do Calendar</title>
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="manifest" href="manifest.webmanifest">
 <script>
 /* Plain old JavaScript on purpose: if anything later fails, show it on screen so it can be reported. */
 (function () {
@@ -207,7 +209,7 @@ main{display:grid}
 .tlw{position:absolute;left:var(--l);right:0;background:color-mix(in srgb,var(--hot) 9%,transparent);border-radius:8px;pointer-events:none}
 .tlw small{position:absolute;right:.4rem;top:.2rem;opacity:.7}
 .tlb{position:absolute;overflow:hidden;text-align:left;border-radius:8px;padding:.15rem .45rem;font-size:.85rem;line-height:1.3;display:block;background:color-mix(in srgb,var(--c) 24%,var(--card));border-left:4px solid var(--c);color:var(--ink)}
-.tlb b{overflow-wrap:anywhere}.tlb small{color:var(--mute)}
+.tlb b{overflow-wrap:anywhere}.tlb small{color:var(--mute)}.tlb.one{white-space:nowrap;text-overflow:ellipsis}
 .tlb.done{opacity:.55;text-decoration:line-through}
 .tlb.pe{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 13%,var(--card)) 0 6px,var(--card) 6px 12px);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,var(--card))}
 .tln{position:absolute;left:max(0px,calc(var(--l) - .5rem));right:0;height:2px;background:var(--late);pointer-events:none}
@@ -560,6 +562,28 @@ main{display:grid}
   .day.bigd:not(.sel):hover{background:color-mix(in srgb,var(--soft) 75%,var(--bg))}.bigd .chip:hover,.wl .chip:hover{box-shadow:inset 0 0 0 1px var(--mute)}
   .btn:hover:not(:disabled),.chips button:hover,.srow:hover,#tabs button:hover,#cats button:hover{filter:brightness(.97)}[data-theme=dark] :is(.btn,.chips button,.srow,#tabs button,#cats button):hover{filter:brightness(1.12)}
 }
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.5rem 1rem;margin:0;align-items:baseline}.keys dd{margin:0}
+.keys kbd{display:inline-block;min-width:1.9rem;text-align:center;font-family:inherit;font-weight:600;font-size:.85rem;line-height:1.6;padding:.05rem .45rem;border:1px solid var(--line);border-bottom-width:2px;border-radius:7px;background:var(--card)}
+/* On paper: only the calendar or the list, dark on white (app.js, paper() draws the page for it) */
+@media print{
+  :root{--bg:#fff;--ink:#000;--mute:#555;--line:#c8c8c8;--soft:#f1f1f1}
+  *{print-color-adjust:exact;-webkit-print-color-adjust:exact;box-shadow:none!important}
+  body{line-height:1.4}main{display:block}
+  :is(#nav,#add,#bulk,#toast,#upd,#today,#pg-title,.hb,#qa,#qa-prev,#cats,#tabs,.tools,#now,#lmenu,#tips,#calmode,.mhead button,.hint,.planb,.tln,.stp,.pill,.gh .btn,.fin svg,.ph .ib,.scrim),.star:not([aria-pressed=true]),.fin:has([aria-expanded=false]),body[data-page=cal] :is(header,#tasks){display:none!important}
+  header{position:static;padding:0;background:none;backdrop-filter:none}.tl small{font-size:1.15rem;color:var(--ink);font-weight:700}
+  #cal,#tasks,#list{margin:0;padding:0;border-radius:0}#lhw{margin:.6rem 0 0;min-height:0}
+  .row{min-height:0;padding:.3rem 0;break-inside:avoid}#list .gh{padding:.8rem 0 .1rem;break-after:avoid}.stl button{min-height:0;padding:.12rem 0}
+  .ag{columns:2;column-gap:2.2rem}.ag h3{break-after:avoid}.ag h3:first-child{margin-top:0}.ag button{break-inside:avoid;padding:.2rem 0}
+  .mhead{margin:0 0 .4rem}#mon{text-align:left;font-size:1.5rem;display:flex;align-items:baseline;gap:.8rem}#mon small{font-size:.95rem}
+  .bigd .chip,.bigd .more,.bigd .holtag{height:1.05rem;line-height:1.05rem;font-size:.72rem;padding:0 .1rem}.bigd .dt{height:1.3rem}.day.bigd{border:1px solid var(--line);border-radius:6px}
+  .wkh{position:static}.wkt{break-inside:avoid}.wka .chip{line-height:1.2;background:none;padding:0 .1rem}
+  .yr{grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem .9rem}.ym{padding:0}.ym h4{margin:0 0 .15rem;font-size:.95rem}
+  .yh{columns:4;column-gap:.9rem;margin:.5rem 0 0;font-size:.68rem;line-height:1.5}.yh span{display:block;break-inside:avoid}.yh b{color:var(--late)}
+  .ym s{aspect-ratio:1.5;background:none;display:grid;place-items:center;font-size:.72rem}.ym s.w{color:var(--mute);font-size:.62rem}.ym s.hol{color:var(--late);font-weight:700}
+  .ym s:is(.h1,.h2,.h3){background:color-mix(in srgb,var(--hot) var(--mix,14%),#fff)}.ym s.h2{--mix:26%}.ym s.h3{--mix:40%}
+  body:has(#sheet:not([hidden]))>:not(#sheet),html:has(#lock:not([hidden])) body>:not(#lock){display:none!important}
+  #sheet{display:block;position:static;background:none}.panel{max-width:none;max-height:none!important;min-height:0!important;overflow:visible;padding:0;border-radius:0}.panel .sec,.hab{break-inside:avoid}
+}
 </style>
 </head>
 <body data-page="today">
@@ -736,6 +760,7 @@ main{display:grid}
   <div class="panel" id="p-list" hidden></div>
   <div class="panel" id="p-paste" hidden></div>
   <div class="panel" id="p-now" hidden></div>
+  <div class="panel" id="p-keys" hidden></div>
   <div class="panel" id="p-plan" hidden></div>
   <div class="panel" id="p-stats" hidden></div>
   <div class="panel" id="p-trash" hidden></div>
